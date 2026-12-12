@@ -1,0 +1,29 @@
+#ifndef LEAN_ESTIMATOR_H
+#define LEAN_ESTIMATOR_H
+
+#include "config.h"
+#include "mpu6050_driver.h"
+
+class LeanEstimator {
+public:
+  void reset();
+  float update(const ImuRawData& imu, const SystemConfig& cfg, float dt, bool& outIsTurning, float& outRawAngle);
+
+private:
+  // Estado Modelo 1
+  float phi1 = 0.0f;
+
+  // Estado Modelo 2 (EKF 2 estados: ángulo y bias residual)
+  float xPhi = 0.0f;
+  float xBias = 0.0f;
+  float P00 = 1.0f, P01 = 0.0f, P10 = 0.0f, P11 = 0.5f;
+
+  // Filtros pasa-bajos para guiñada y cabeceo/guiñada cinemática
+  float gzFast = 0.0f;           // LPF ~5 Hz
+  float gyLpf1 = 0.0f, gyF = 0.0f; // LPF ~0.7 Hz (2 etapas)
+  float gzLpf1 = 0.0f, gzF = 0.0f; // LPF ~0.7 Hz (2 etapas)
+
+  void ekfUpdate(float zMeas, float R, bool gateInnov);
+};
+
+#endif

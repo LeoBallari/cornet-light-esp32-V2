@@ -1,0 +1,1503 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>Cornet Light V3 BLE — HUD Moto (ESP32 + MPU6050)</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', system-ui, sans-serif; }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+    input[type="range"] { accent-color: #38bdf8; }
+    .slider-m2 { accent-color: #10b981 !important; }
+    .slider-cal { accent-color: #f59e0b !important; }
+
+    .phone-frame {
+      width: 100%;
+      max-width: 920px;
+      aspect-ratio: 19.5 / 9;
+      min-height: 450px;
+    }
+    .phone-fullscreen {
+      width: 100vw;
+      max-width: 100vw;
+      height: 100vh;
+      min-height: 340px;
+      border-radius: 0 !important;
+      border-width: 0 !important;
+      padding-top: env(safe-area-inset-top, 0px) !important;
+      padding-right: max(env(safe-area-inset-right, 0px), 12px) !important;
+      padding-bottom: env(safe-area-inset-bottom, 0px) !important;
+      padding-left: max(env(safe-area-inset-left, 0px), 12px) !important;
+    }
+    body.is-fs #previewTopBar { display: none !important; }
+    body.is-fs { padding: 0 !important; }
+    @media (max-width: 640px) {
+      .phone-frame {
+        aspect-ratio: auto;
+        min-height: 470px;
+      }
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col items-center justify-center p-2 sm:p-4 antialiased select-none">
+
+  <!-- Top Desktop/Preview Bar -->
+  <div id="previewTopBar" class="w-full max-w-[920px] flex flex-wrap items-center justify-between gap-2 mb-2 px-1">
+    <div class="flex items-center gap-2">
+      <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Vista Previa Móvil Horizontal</span>
+      <span class="text-[11px] px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/30">19.5:9 Landscape</span>
+    </div>
+    <div class="flex items-center gap-2">
+      <button id="btnToggleFrame" type="button" class="px-2.5 py-1 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
+        Expandir Pantalla
+      </button>
+    </div>
+  </div>
+
+  <!-- Smartphone Chassis -->
+  <div id="phoneChassis" class="phone-frame bg-slate-900 rounded-[2rem] p-2.5 sm:p-3.5 shadow-2xl border-4 border-slate-800 relative flex flex-col overflow-hidden">
+    <!-- Left Camera Notch (Landscape) -->
+    <div class="hidden sm:block absolute left-1.5 top-1/2 -translate-y-1/2 w-1.5 h-16 bg-slate-950 rounded-full z-20 border border-slate-800"></div>
+
+    <!-- Phone Screen -->
+    <div class="flex-1 bg-slate-950 rounded-[1.35rem] border border-slate-800/90 flex flex-col overflow-hidden relative">
+
+      <!-- HUD Top Status Bar -->
+      <header class="h-12 px-3.5 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+        <div class="flex items-center gap-2 min-w-0">
+          <div class="flex items-center gap-1.5 shrink-0">
+            <svg class="w-4 h-4 text-amber-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 18h6M10 21h4M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"/>
+            </svg>
+            <span class="text-xs sm:text-sm font-extrabold tracking-tight text-white">CORNET LIGHT</span>
+            <span class="mono text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-gradient-to-r from-amber-500 to-sky-500 text-slate-950">V3 BLE</span>
+          </div>
+          <span class="text-slate-700">|</span>
+          <button id="btnConnPill" type="button" title="Cambiar entre Simulador y ESP32" class="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 hover:bg-emerald-500/20 transition shrink-0">
+            <span id="connDot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
+            <span id="connLabel" class="text-xs font-bold tracking-wide text-emerald-300">SIMULADOR</span>
+          </button>
+          <span id="activeModelBadge" class="hidden md:inline-block mono text-[10px] px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 truncate">
+            MOD 1 · Complementario
+          </span>
+        </div>
+
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="btnQuickZero" type="button" title="Calibrar a 0° en posición actual" class="px-3 py-1.5 text-xs sm:text-sm font-bold rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 transition">
+            Tarar 0°
+          </button>
+          <button id="btnHudFullscreen" type="button" title="Pantalla Completa en móvil" class="px-2.5 py-1.5 text-xs sm:text-sm font-bold rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition flex items-center">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/></svg>
+          </button>
+          <button id="btnOpenSettings" type="button" class="px-3 py-1.5 text-xs sm:text-sm font-bold rounded-lg bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 transition flex items-center gap-1.5">
+            <span>⚙</span>
+            <span>Configurar</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- HUD Main Content: 3-6-3 Layout -->
+      <main class="flex-1 grid grid-cols-12 gap-2.5 p-2.5 min-h-0 overflow-hidden">
+
+        <!-- LEFT COLUMN: Luz Izq + Max Angles (Left & Right in one card) + IMU Stats -->
+        <div class="col-span-3 flex flex-col gap-2 min-h-0">
+          <!-- Aux Light Left -->
+          <div id="lightLeftCard" class="bg-slate-900/70 border border-slate-800 rounded-xl px-3 py-2 flex items-center justify-between transition-all shrink-0">
+            <div class="flex items-center gap-1.5">
+              <span id="lightLeftDot" class="w-2.5 h-2.5 rounded-full bg-slate-600 transition-all"></span>
+              <span class="text-xs sm:text-sm font-extrabold uppercase tracking-wider text-slate-200">Luz Izq</span>
+            </div>
+            <span id="lightLeftStatus" class="mono text-xs sm:text-sm font-extrabold text-slate-500">OFF</span>
+          </div>
+
+          <!-- IMU Readouts (en el centro vertical, valores alineados a la derecha lejos del borde/cámara) -->
+          <div class="bg-slate-900/70 border border-slate-800 rounded-xl px-3 py-2 flex flex-col justify-center gap-1.5 shrink-0">
+            <div class="flex items-center justify-between text-xs sm:text-sm font-semibold">
+              <span class="text-slate-400">Giro ωₓ</span>
+              <span id="hudGyroX" class="mono text-slate-100">0.0 °/s</span>
+            </div>
+            <div class="flex items-center justify-between text-xs sm:text-sm font-semibold">
+              <span class="text-slate-400">Fuerza G</span>
+              <span id="hudGForce" class="mono text-slate-100">1.00 g</span>
+            </div>
+          </div>
+
+          <!-- Combined Symmetric Max Angles Card (abajo para esquivar la cámara selfie) -->
+          <div class="bg-slate-900/70 border border-slate-800 rounded-xl p-2.5 flex-1 flex flex-col justify-between">
+            <div class="text-xs font-bold uppercase tracking-wider text-slate-400 text-center">
+              Máximos
+            </div>
+            <div class="grid grid-cols-2 divide-x divide-slate-800 items-center my-auto pl-2">
+              <div class="text-center pr-1">
+                <div class="text-xs font-bold uppercase text-slate-400">Izq</div>
+                <div id="hudMaxLeft" class="mono text-2xl sm:text-3xl font-extrabold text-sky-400 mt-0.5">0.0°</div>
+              </div>
+              <div class="text-center pl-1">
+                <div class="text-xs font-bold uppercase text-slate-400">Der</div>
+                <div id="hudMaxRight" class="mono text-2xl sm:text-3xl font-extrabold text-emerald-400 mt-0.5">0.0°</div>
+              </div>
+            </div>
+            <button id="btnResetMax" type="button" class="w-full py-2 text-xs font-bold rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
+              Resetear Máximos
+            </button>
+          </div>
+        </div>
+
+        <!-- CENTER COLUMN: Pro Motorsport Lean Gauge + Compact Sparkline -->
+        <div class="col-span-6 bg-gradient-to-b from-slate-900/75 to-slate-950/90 border border-slate-800 rounded-2xl px-2.5 pt-1.5 pb-2 flex flex-col justify-between relative overflow-hidden min-h-0">
+          <div id="limitBanner" class="hidden absolute top-2 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full bg-rose-500/20 border border-rose-500/50 text-rose-300 text-[10px] font-bold uppercase tracking-wider z-10">
+            ⚠ Límite de inclinación
+          </div>
+
+          <!-- Main Pro Lean Gauge -->
+          <div class="flex-1 flex flex-col items-center justify-center min-h-0 relative">
+            <svg id="hudSvg" viewBox="0 0 380 205" class="w-full h-full max-h-[195px]">
+              <defs>
+                <radialGradient id="podGlowL" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stop-color="#fef08a" stop-opacity="1" />
+                  <stop offset="35%" stop-color="#fbbf24" stop-opacity="0.7" />
+                  <stop offset="100%" stop-color="#f59e0b" stop-opacity="0" />
+                </radialGradient>
+                <radialGradient id="podGlowR" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stop-color="#fef08a" stop-opacity="1" />
+                  <stop offset="35%" stop-color="#fbbf24" stop-opacity="0.7" />
+                  <stop offset="100%" stop-color="#f59e0b" stop-opacity="0" />
+                </radialGradient>
+                <linearGradient id="softBeamL" x1="100%" y1="30%" x2="0%" y2="85%">
+                  <stop offset="0%" stop-color="#fde68a" stop-opacity="0.45" />
+                  <stop offset="55%" stop-color="#fbbf24" stop-opacity="0.16" />
+                  <stop offset="100%" stop-color="#fbbf24" stop-opacity="0" />
+                </linearGradient>
+                <linearGradient id="softBeamR" x1="0%" y1="30%" x2="100%" y2="85%">
+                  <stop offset="0%" stop-color="#fde68a" stop-opacity="0.45" />
+                  <stop offset="55%" stop-color="#fbbf24" stop-opacity="0.16" />
+                  <stop offset="100%" stop-color="#fbbf24" stop-opacity="0" />
+                </linearGradient>
+                <filter id="blurSoft" x="-30%" y="-30%" width="160%" height="160%">
+                  <feGaussianBlur stdDeviation="5" />
+                </filter>
+                <radialGradient id="gaugeGlow" cx="50%" cy="85%" r="60%">
+                  <stop offset="0%" stop-color="#0ea5e9" stop-opacity="0.10" />
+                  <stop offset="100%" stop-color="#020617" stop-opacity="0" />
+                </radialGradient>
+              </defs>
+
+              <circle cx="190" cy="175" r="155" fill="url(#gaugeGlow)" />
+
+              <!-- Outer Track & Danger Zones -->
+              <path d="M 50 175 A 140 140 0 0 1 330 175" fill="none" stroke="#1e293b" stroke-width="11" stroke-linecap="round" />
+              <path d="M 50 175 A 140 140 0 0 1 91 76" fill="none" stroke="#f43f5e" stroke-width="11" stroke-linecap="round" opacity="0.22" />
+              <path d="M 289 76 A 140 140 0 0 1 330 175" fill="none" stroke="#f43f5e" stroke-width="11" stroke-linecap="round" opacity="0.22" />
+
+              <!-- Dynamic Active Lean Arc -->
+              <path id="hudActiveArc" d="" fill="none" stroke="#38bdf8" stroke-width="11" stroke-linecap="round" />
+
+              <!-- Inner Reference Ring -->
+              <path d="M 75 175 A 115 115 0 0 1 305 175" fill="none" stroke="#1e293b" stroke-width="1" stroke-dasharray="3 4" />
+
+              <g id="gaugeTicks"></g>
+
+              <!-- Ground Horizon -->
+              <line x1="36" y1="175" x2="344" y2="175" stroke="#334155" stroke-width="1.5" />
+              <line x1="190" y1="30" x2="190" y2="175" stroke="#1e293b" stroke-width="1.5" stroke-dasharray="4 4" />
+
+              <!-- Degree Labels (Neutral) -->
+              <text x="184" y="22" fill="#94a3b8" font-size="11" font-weight="700" class="mono">0°</text>
+              <text x="69" y="72" fill="#64748b" font-size="10" class="mono">45°</text>
+              <text x="291" y="72" fill="#64748b" font-size="10" class="mono">45°</text>
+              <text x="108" y="45" fill="#475569" font-size="9" class="mono">30°</text>
+              <text x="253" y="45" fill="#475569" font-size="9" class="mono">30°</text>
+
+              <!-- Detailed Sportbike Rear-View Silhouette (with rotating soft light halos) -->
+              <g id="hudBikeGroup" transform="rotate(0 190 175)">
+                <!-- Soft Feathered Headlight Cones (rotate with bike) -->
+                <path id="beamLeft" d="M 166 124 L 62 96 Q 48 134 72 168 Z" fill="url(#softBeamL)" filter="url(#blurSoft)" opacity="0" />
+                <path id="beamRight" d="M 214 124 L 318 96 Q 332 134 308 168 Z" fill="url(#softBeamR)" filter="url(#blurSoft)" opacity="0" />
+
+                <!-- Pointer Needle -->
+                <line id="hudPointerLine" x1="190" y1="175" x2="190" y2="35" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round" />
+                <polygon id="hudPointerTip" points="190,27 185,37 195,37" fill="#38bdf8" />
+
+                <!-- Rear Tire -->
+                <rect x="179" y="136" width="22" height="39" rx="8" fill="#0f172a" stroke="#94a3b8" stroke-width="2" />
+                <line x1="190" y1="140" x2="190" y2="171" stroke="#334155" stroke-width="2" stroke-dasharray="3 2" />
+
+                <!-- Auxiliary Fog Light Halos & Pods -->
+                <circle id="haloLeft" cx="166" cy="124" r="14" fill="url(#podGlowL)" opacity="0" />
+                <circle id="haloRight" cx="214" cy="124" r="14" fill="url(#podGlowR)" opacity="0" />
+                <circle id="podLeft" cx="166" cy="124" r="4" fill="#1e293b" stroke="#64748b" stroke-width="1.2" />
+                <circle id="podRight" cx="214" cy="124" r="4" fill="#1e293b" stroke="#64748b" stroke-width="1.2" />
+
+                <!-- Fairing & Tail -->
+                <path d="M 167 118 L 213 118 L 204 82 L 176 82 Z" fill="#0f172a" stroke="#e2e8f0" stroke-width="2" stroke-linejoin="round" />
+                <rect x="182" y="88" width="16" height="4" rx="2" fill="#ef4444" opacity="0.85" />
+                <circle cx="190" cy="68" r="9" fill="#0f172a" stroke="#cbd5e1" stroke-width="1.8" />
+                <line x1="152" y1="88" x2="228" y2="88" stroke="#e2e8f0" stroke-width="2.8" stroke-linecap="round" />
+                <line x1="152" y1="88" x2="145" y2="80" stroke="#94a3b8" stroke-width="2" stroke-linecap="round" />
+                <line x1="228" y1="88" x2="235" y2="80" stroke="#94a3b8" stroke-width="2" stroke-linecap="round" />
+              </g>
+
+              <circle cx="190" cy="175" r="5" fill="#f8fafc" />
+            </svg>
+
+            <!-- Big Neutral Angle Readout -->
+            <div class="flex items-baseline gap-2.5 -mt-2 pb-1">
+              <span id="hudAngleMain" class="mono text-4xl sm:text-5xl font-extrabold tracking-tight text-white">0.0°</span>
+              <span id="hudSideLabel" class="text-sm font-extrabold uppercase px-2.5 py-0.5 rounded bg-slate-800 text-slate-200">CENTRO</span>
+            </div>
+          </div>
+
+          <!-- Compact Live Telemetry Strip -->
+          <div class="h-12 bg-slate-950/70 border border-slate-800/80 rounded-xl px-2 py-0.5 flex flex-col shrink-0">
+            <div class="flex items-center justify-between text-[9px] text-slate-400 px-1">
+              <span class="uppercase tracking-wider font-semibold">Telemetría (8 s)</span>
+              <span id="hudErrorTiny" class="mono">Err: 0.0°</span>
+            </div>
+            <div class="relative flex-1 min-h-0">
+              <canvas id="liveChart"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <!-- RIGHT COLUMN: Luz Der + Quick Light Control Card + Status -->
+        <div class="col-span-3 flex flex-col gap-2 min-h-0">
+          <!-- Aux Light Right -->
+          <div id="lightRightCard" class="bg-slate-900/70 border border-slate-800 rounded-xl px-3 py-2 flex items-center justify-between transition-all shrink-0">
+            <span id="lightRightStatus" class="mono text-xs sm:text-sm font-extrabold text-slate-500">OFF</span>
+            <div class="flex items-center gap-1.5">
+              <span class="text-xs sm:text-sm font-extrabold uppercase tracking-wider text-slate-200">Luz Der</span>
+              <span id="lightRightDot" class="w-2.5 h-2.5 rounded-full bg-slate-600 transition-all"></span>
+            </div>
+          </div>
+
+          <!-- Quick Access Lights Control Card -->
+          <div class="bg-slate-900/70 border border-slate-800 rounded-xl p-2.5 flex-1 flex flex-col justify-between">
+            <div class="text-xs font-bold uppercase tracking-wider text-slate-400 text-center">
+              Luces Rápido
+            </div>
+
+            <!-- Threshold +/- Stepper (Glove-friendly) -->
+            <div class="flex items-center justify-between bg-slate-950/70 border border-slate-800 rounded-xl p-1.5">
+              <button id="btnQuickThreshMinus" type="button" class="w-10 h-10 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-extrabold text-xl transition">−</button>
+              <div class="text-center px-1">
+                <div class="text-[10px] font-bold text-slate-400 uppercase">Umbral</div>
+                <div id="hudQuickThresh" class="mono text-xl sm:text-2xl font-extrabold text-amber-300">10°</div>
+              </div>
+              <button id="btnQuickThreshPlus" type="button" class="w-10 h-10 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-extrabold text-xl transition">+</button>
+            </div>
+
+            <!-- Manual Both Lights ON Toggle -->
+            <button id="btnManualLights" type="button" class="w-full py-2.5 px-2 text-xs sm:text-sm font-extrabold uppercase tracking-wide rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 transition">
+              Modo: Auto (Curva)
+            </button>
+          </div>
+
+          <!-- Status Card -->
+          <div class="bg-slate-900/70 border border-slate-800 rounded-xl px-3 py-2 flex flex-col justify-center gap-1 shrink-0">
+            <div class="flex items-center justify-between text-xs sm:text-sm font-semibold">
+              <span class="text-slate-400">Estado</span>
+              <span id="hudStateTag" class="mono text-xs font-bold text-emerald-400">RECTA</span>
+            </div>
+            <div class="flex items-center justify-between text-xs sm:text-sm font-semibold">
+              <span class="text-slate-400">Offset 0°</span>
+              <span id="hudOffsetTag" class="mono text-xs font-bold text-amber-300">0.0°</span>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <!-- Bottom Bar: Switches between Simulator Bar and ESP32 Search Bar -->
+      <footer id="simBar" class="h-12 px-3.5 bg-slate-900/95 border-t border-slate-800 flex items-center justify-between gap-2 shrink-0 text-xs sm:text-sm">
+        <div class="flex items-center gap-2 min-w-0">
+          <button id="btnPlayPause" type="button" class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs sm:text-sm shrink-0">
+            Pausar
+          </button>
+          <select id="simScenario" class="bg-slate-950 border border-slate-700 text-slate-100 rounded-lg px-2.5 py-1.5 text-xs sm:text-sm max-w-[210px]">
+            <option value="chicane">Sim: Chicana en S (42°)</option>
+            <option value="long_turn">Sim: Curva larga (35°)</option>
+            <option value="trail_braking">Sim: Frenada + Curva</option>
+            <option value="manual">Sim: Slider Manual</option>
+            <option value="phone_tilt">Sim: Inclinómetro Móvil</option>
+          </select>
+        </div>
+
+        <!-- Manual Tilt Slider -->
+        <div id="manualControls" class="hidden items-center gap-2 flex-1 max-w-xs">
+          <span class="text-[10px] text-slate-400 whitespace-nowrap">Inclinar:</span>
+          <input id="manualAngleSlider" type="range" min="-55" max="55" step="0.5" value="0" class="w-full cursor-pointer" />
+          <span id="manualAngleVal" class="mono text-[11px] text-sky-300 w-16 text-right">0.0°</span>
+        </div>
+
+        <!-- Phone Tilt Controls -->
+        <div id="phoneTiltControls" class="hidden items-center gap-2">
+          <button id="btnEnableGyro" type="button" class="px-2.5 py-1 rounded-md bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-[11px] font-semibold">
+            Activar Sensor Móvil
+          </button>
+          <span id="phoneTiltReadout" class="mono text-[11px] text-slate-300">0.0°</span>
+        </div>
+
+        <button id="btnExitSimToEsp" type="button" class="px-3 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 text-xs sm:text-sm font-bold shrink-0">
+          Bluetooth ESP32 →
+        </button>
+      </footer>
+
+      <!-- ESP32 BLE Connection Bar (visible when exiting Simulator mode) -->
+      <footer id="espBar" class="hidden h-12 px-3.5 bg-slate-900/95 border-t border-sky-500/30 items-center justify-between gap-2 shrink-0 text-xs sm:text-sm">
+        <div class="flex items-center gap-2 flex-1 min-w-0">
+          <span class="text-[11px] font-bold text-sky-300 shrink-0">BLE ESP32:</span>
+          <button id="btnScanEsp" type="button" class="px-3 py-1 rounded-md bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-[11px] shrink-0">
+            Conectar Bluetooth
+          </button>
+          <span id="espScanStatus" class="text-[11px] text-slate-300 truncate">Listo para conectar por BLE</span>
+        </div>
+        <button id="btnBackToSim" type="button" class="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-semibold shrink-0">
+          Volver a Simulador
+        </button>
+      </footer>
+
+      <!-- Toast Notification -->
+      <div id="toast" class="hidden absolute bottom-12 left-1/2 -translate-x-1/2 px-3.5 py-2 rounded-xl bg-slate-800 border border-slate-600 text-xs font-medium text-white shadow-xl z-40 whitespace-nowrap">
+      </div>
+
+      <!-- SETTINGS OVERLAY -->
+      <div id="settingsOverlay" class="hidden absolute inset-0 bg-slate-950/92 backdrop-blur-sm z-30 flex flex-col">
+        <div class="h-11 px-4 bg-slate-900 border-b border-slate-800 flex items-center justify-between shrink-0">
+          <div class="flex items-center gap-2">
+            <span class="text-sm font-bold text-white">Configuración del Sensor</span>
+            <span id="unsavedBadge" class="hidden text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
+              Cambios sin guardar
+            </span>
+          </div>
+          <button id="btnCloseSettings" type="button" class="px-3.5 py-1 text-xs font-bold rounded-lg bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 transition">
+            Volver
+          </button>
+        </div>
+
+        <div class="flex-1 flex min-h-0 overflow-hidden relative">
+          <nav class="w-36 sm:w-44 bg-slate-900/70 border-r border-slate-800 p-2 flex flex-col gap-1.5 shrink-0">
+            <button data-tab="tabModel" class="tab-btn text-left px-3 py-2 rounded-lg text-xs font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30">
+              Modelo 1 y 2
+            </button>
+            <button data-tab="tabCalib" class="tab-btn text-left px-3 py-2 rounded-lg text-xs font-semibold text-slate-400 hover:bg-slate-800">
+              Calibración (0°)
+            </button>
+            <button data-tab="tabConn" class="tab-btn text-left px-3 py-2 rounded-lg text-xs font-semibold text-slate-400 hover:bg-slate-800">
+              Luces y ESP32
+            </button>
+          </nav>
+
+          <div class="flex-1 p-4 overflow-y-auto space-y-4">
+            <!-- TAB 1: MODEL 1 & 2 -->
+            <div id="tabModel" class="tab-panel space-y-4">
+              <div>
+                <label class="text-xs font-semibold uppercase tracking-wider text-slate-400 block mb-2">
+                  Elegir Modelo Matemático
+                </label>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button id="chooseAlt1" type="button" class="p-3 rounded-xl border text-left transition bg-sky-500/15 border-sky-500/50">
+                    <div class="text-xs font-bold text-sky-300">Modelo 1</div>
+                    <div class="text-sm font-semibold text-white mt-0.5">Filtro Complementario</div>
+                    <div class="text-[11px] text-slate-400 mt-0.5">Adaptativo 1D · Muy liviano</div>
+                  </button>
+                  <button id="chooseAlt2" type="button" class="p-3 rounded-xl border text-left transition bg-slate-900 border-slate-800 hover:border-slate-700">
+                    <div class="text-xs font-bold text-emerald-300">Modelo 2</div>
+                    <div class="text-sm font-semibold text-white mt-0.5">EKF + Cinemática 3D</div>
+                    <div class="text-[11px] text-slate-400 mt-0.5">Estima bias y corrige en curva</div>
+                  </button>
+                </div>
+              </div>
+
+              <div id="configAlt1" class="bg-slate-900/80 border border-sky-500/30 rounded-xl p-3.5 space-y-3">
+                <div class="text-xs font-bold text-sky-300 uppercase tracking-wider">Parámetros de Modelo 1</div>
+                <div>
+                  <div class="flex justify-between text-xs mb-1">
+                    <span class="text-slate-300">Peso giroscopio (α_base)</span>
+                    <span id="cfgLblAlpha" class="mono text-sky-300">0.980</span>
+                  </div>
+                  <input id="cfgAlpha" type="range" min="0.85" max="0.998" step="0.002" value="0.980" class="w-full" />
+                </div>
+                <div>
+                  <div class="flex justify-between text-xs mb-1">
+                    <span class="text-slate-300">Umbral centrífugo (|‖a‖ - g|)</span>
+                    <span id="cfgLblAccThresh" class="mono text-sky-300">0.08 g</span>
+                  </div>
+                  <input id="cfgAccThresh" type="range" min="0.02" max="0.40" step="0.01" value="0.08" class="w-full" />
+                </div>
+                <div>
+                  <div class="flex justify-between text-xs mb-1">
+                    <span class="text-slate-300">Umbral giro yaw (|ω_z|)</span>
+                    <span id="cfgLblM1Yaw" class="mono text-sky-300">6 °/s</span>
+                  </div>
+                  <input id="cfgM1Yaw" type="range" min="2" max="30" step="1" value="6" class="w-full" />
+                </div>
+              </div>
+
+              <div id="configAlt2" class="hidden bg-slate-900/80 border border-emerald-500/30 rounded-xl p-3.5 space-y-3">
+                <div class="text-xs font-bold text-emerald-300 uppercase tracking-wider">Parámetros de Modelo 2</div>
+                <div>
+                  <div class="flex justify-between text-xs mb-1">
+                    <span class="text-slate-300">Ruido de proceso (Q_φ)</span>
+                    <span id="cfgLblQAngle" class="mono text-emerald-300">0.0030</span>
+                  </div>
+                  <input id="cfgQAngle" type="range" min="0.0005" max="0.02" step="0.0005" value="0.003" class="w-full slider-m2" />
+                </div>
+                <div>
+                  <div class="flex justify-between text-xs mb-1">
+                    <span class="text-slate-300">Confianza gravedad recta (R_recta)</span>
+                    <span id="cfgLblRStraight" class="mono text-emerald-300">0.040</span>
+                  </div>
+                  <input id="cfgRStraight" type="range" min="0.005" max="0.30" step="0.005" value="0.04" class="w-full slider-m2" />
+                </div>
+                <div>
+                  <div class="flex justify-between text-xs mb-1">
+                    <span class="text-slate-300">Confianza cinemática curva (R_curva)</span>
+                    <span id="cfgLblRTurn" class="mono text-emerald-300">0.08</span>
+                  </div>
+                  <input id="cfgRTurn" type="range" min="0.01" max="0.60" step="0.01" value="0.08" class="w-full slider-m2" />
+                </div>
+                <div>
+                  <div class="flex justify-between text-xs mb-1">
+                    <span class="text-slate-300">Umbral detección curva (|ω_z|)</span>
+                    <span id="cfgLblM2Yaw" class="mono text-emerald-300">8 °/s</span>
+                  </div>
+                  <input id="cfgM2Yaw" type="range" min="3" max="25" step="1" value="8" class="w-full slider-m2" />
+                </div>
+              </div>
+            </div>
+
+            <!-- TAB 2: CALIBRATION -->
+            <div id="tabCalib" class="tab-panel hidden space-y-4">
+              <div class="bg-slate-900/80 border border-amber-500/30 rounded-xl p-3.5 space-y-3">
+                <div class="flex items-center justify-between">
+                  <div class="text-xs font-bold text-amber-300 uppercase tracking-wider">Puesta a Cero (Nivel de Moto)</div>
+                  <span id="lblCalOffset" class="mono text-xs text-amber-300">Offset: 0.0°</span>
+                </div>
+                <p class="text-xs text-slate-400">
+                  Colocá la moto vertical y presioná calibrar para compensar cualquier inclinación física del MPU6050 en el chasis.
+                </p>
+                <div class="flex flex-wrap gap-2">
+                  <button id="btnCalibrateZero" type="button" class="px-3.5 py-2 text-xs font-bold rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 transition">
+                    Calibrar Acelerómetro a 0°
+                  </button>
+                  <button id="btnResetCalib" type="button" class="px-3 py-2 text-xs font-semibold rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
+                    Borrar Offset
+                  </button>
+                </div>
+
+                <div class="pt-2 border-t border-slate-800">
+                  <div class="flex justify-between text-xs mb-1">
+                    <span class="text-slate-300">Simular sensor montado torcido</span>
+                    <span id="lblMountError" class="mono text-amber-300">0.0°</span>
+                  </div>
+                  <input id="cfgMountError" type="range" min="-15" max="15" step="0.5" value="0" class="w-full slider-cal" />
+                </div>
+              </div>
+
+              <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-3.5 space-y-3">
+                <div class="flex items-center justify-between">
+                  <div class="text-xs font-bold text-slate-200 uppercase tracking-wider">Orientación y Giroscopio</div>
+                  <span id="lblBiasStatus" class="mono text-xs text-slate-400">Bias neto: 0.60°/s</span>
+                </div>
+                <label class="flex items-center justify-between text-xs text-slate-300 cursor-pointer">
+                  <span>Invertir eje Izquierda / Derecha</span>
+                  <input id="cfgInvertAxis" type="checkbox" class="rounded border-slate-700 bg-slate-950 text-sky-400 w-4 h-4" />
+                </label>
+                <div>
+                  <div class="flex justify-between text-xs mb-1">
+                    <span class="text-slate-300">Deriva simulada del giroscopio</span>
+                    <span id="lblSimBias" class="mono text-slate-300">0.60 °/s</span>
+                  </div>
+                  <input id="cfgSimBias" type="range" min="0" max="2.5" step="0.05" value="0.6" class="w-full" />
+                </div>
+                <button id="btnCalGyroBias" type="button" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
+                  Calibrar Bias del Giroscopio en Reposo
+                </button>
+              </div>
+            </div>
+
+            <!-- TAB 3: LIGHTS, ESP32 & ALERTS -->
+            <div id="tabConn" class="tab-panel hidden space-y-4">
+              <div class="bg-slate-900/80 border border-amber-500/30 rounded-xl p-3.5 space-y-3">
+                <div class="text-xs font-bold text-amber-300 uppercase tracking-wider">Luces Auxiliares en Curva</div>
+                <div>
+                  <div class="flex justify-between text-xs mb-1">
+                    <span class="text-slate-300">Umbral de encendido</span>
+                    <span id="lblLightThresh" class="mono text-amber-300">10°</span>
+                  </div>
+                  <input id="cfgLightThresh" type="range" min="3" max="30" step="1" value="10" class="w-full slider-cal" />
+                </div>
+                <div>
+                  <div class="flex justify-between text-xs mb-1">
+                    <span class="text-slate-300">Histéresis de apagado</span>
+                    <span id="lblLightHyst" class="mono text-amber-300">2.0°</span>
+                  </div>
+                  <input id="cfgLightHyst" type="range" min="0.5" max="5.0" step="0.5" value="2.0" class="w-full slider-cal" />
+                </div>
+              </div>
+
+              <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-3.5 space-y-3">
+                <div class="flex justify-between text-xs">
+                  <span class="text-slate-300 font-semibold">Alerta visual de ángulo límite</span>
+                  <span id="lblWarnAngle" class="mono text-rose-300">45°</span>
+                </div>
+                <input id="cfgWarnAngle" type="range" min="25" max="60" step="1" value="45" class="w-full" />
+              </div>
+
+              <div class="flex justify-end">
+                <button id="btnRestoreAll" type="button" class="px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700">
+                  Restaurar valores de fábrica
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Save / Discard Confirmation Modal inside Settings -->
+          <div id="confirmChangesModal" class="hidden absolute inset-0 bg-slate-950/85 backdrop-blur-sm z-40 items-center justify-center p-4">
+            <div class="bg-slate-900 border border-slate-700 rounded-2xl p-5 max-w-sm w-full space-y-4 shadow-2xl text-center">
+              <div class="text-sm font-bold text-white">¿Guardar los cambios realizados?</div>
+              <p class="text-xs text-slate-400">
+                Modificaste parámetros de configuración. Podés aplicarlos ahora o descartarlos y volver al estado anterior.
+              </p>
+              <div class="flex flex-col sm:flex-row gap-2 justify-center">
+                <button id="btnConfirmSave" type="button" class="px-4 py-2 text-xs font-bold rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 transition">
+                  Guardar cambios
+                </button>
+                <button id="btnConfirmDiscard" type="button" class="px-4 py-2 text-xs font-bold rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 transition">
+                  Cancelar cambios
+                </button>
+                <button id="btnConfirmStay" type="button" class="px-3 py-2 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition">
+                  Seguir editando
+                </button>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <script>
+    const el = (id) => document.getElementById(id);
+
+    const defaultCfg = {
+      model: 1,
+      alpha: 0.980,
+      accThresh: 0.08,
+      m1Yaw: 6,
+      qAngle: 0.003,
+      rStraight: 0.04,
+      rTurn: 0.08,
+      m2Yaw: 8,
+      calOffset: 0.0,
+      mountError: 0.0,
+      invertAxis: false,
+      simBias: 0.60,
+      calGyroBias: 0.0,
+      lightThresh: 10,
+      lightHyst: 2.0,
+      warnAngle: 45,
+      scenario: 'chicane'
+    };
+
+    let cfg = { ...defaultCfg };
+    let draftCfg = { ...defaultCfg };
+    let hasUnsaved = false;
+
+    try {
+      const saved = localStorage.getItem('cornetlight_v2_cfg');
+      if (saved) cfg = { ...defaultCfg, ...JSON.parse(saved) };
+    } catch (e) {}
+
+    function saveCfgToStorage() {
+      try {
+        localStorage.setItem('cornetlight_v2_cfg', JSON.stringify(cfg));
+      } catch (e) {}
+    }
+
+    function fmtNeutral(deg, withSide = false) {
+      const abs = Math.abs(deg).toFixed(1);
+      if (!withSide) return `${abs}°`;
+      if (Math.abs(deg) < 1.0) return `${abs}°`;
+      return `${abs}° ${deg < 0 ? 'IZQ' : 'DER'}`;
+    }
+
+    let simTime = 0;
+    let isPlaying = true;
+    const BLE_SERVICE_UUID = '4fafc201-1fb5-459e-8fcc-c5c9c331914b';
+    const BLE_TEL_UUID     = 'beb5483e-36e1-4688-b7f5-ea07361b26a8';
+    const BLE_CMD_UUID     = '1c95d5e3-d8f7-413a-bf3d-7a2e5d7be87e';
+
+    let isEspMode = false;
+    let bleDevice = null;
+    let bleTelChar = null;
+    let bleCmdChar = null;
+    let bleLuxL = null;
+    let bleLuxR = null;
+    let manualBothLights = false;
+
+    let phi1 = 0;
+    let xPhi = 0, xBias = 0;
+    let P00 = 1.0, P01 = 0.0, P10 = 0.0, P11 = 0.5;
+    let lastTrueAngle = 0;
+    let maxLeft = 0;
+    let maxRight = 0;
+    let auxLeftOn = false;
+    let auxRightOn = false;
+
+    // Phone inclinometer state
+    let phoneTiltDeg = 0;
+    let phoneSensorActive = false;
+
+    const MAX_PTS = 160;
+    const chartLabels = new Array(MAX_PTS).fill('');
+    const chartEst = new Array(MAX_PTS).fill(0);
+    const chartReal = new Array(MAX_PTS).fill(0);
+    let liveChart = null;
+
+    function showToast(msg) {
+      const t = el('toast');
+      t.textContent = msg;
+      t.classList.remove('hidden');
+      clearTimeout(t._timer);
+      t._timer = setTimeout(() => t.classList.add('hidden'), 3000);
+    }
+
+    function randn() {
+      let u = 0, v = 0;
+      while (u === 0) u = Math.random();
+      while (v === 0) v = Math.random();
+      return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+    }
+
+    function stepPhysics(dt) {
+      simTime += dt;
+      let phiDeg = 0;
+      let phiDotDeg = 0;
+      let speed = 22;
+      let axLong = 0;
+      let thetaDotDeg = 0;
+
+      if (cfg.scenario === 'manual') {
+        const target = parseFloat(el('manualAngleSlider').value) || 0;
+        phiDotDeg = (target - lastTrueAngle) * 6.0;
+        phiDeg = lastTrueAngle + phiDotDeg * dt;
+      } else if (cfg.scenario === 'phone_tilt') {
+        const target = Math.max(-55, Math.min(55, phoneTiltDeg));
+        phiDotDeg = (target - lastTrueAngle) * 8.0;
+        phiDeg = lastTrueAngle + phiDotDeg * dt;
+      } else if (cfg.scenario === 'chicane') {
+        const t = simTime % 16;
+        const w = (2 * Math.PI) / 8;
+        phiDeg = 42 * Math.sin(w * t);
+        phiDotDeg = 42 * w * Math.cos(w * t);
+      } else if (cfg.scenario === 'long_turn') {
+        const t = simTime % 22;
+        if (t > 2 && t < 18) {
+          const ramp = Math.min(1, (t - 2) / 1.5) * Math.min(1, (18 - t) / 1.5);
+          phiDeg = 35 * ramp;
+          phiDotDeg = (phiDeg - lastTrueAngle) / dt;
+        }
+      } else if (cfg.scenario === 'trail_braking') {
+        const t = simTime % 16;
+        if (t > 2 && t < 5) {
+          axLong = -0.5 * Math.sin(Math.PI * (t - 2) / 3);
+          thetaDotDeg = -5 * Math.cos(Math.PI * (t - 2) / 3);
+        }
+        if (t > 3 && t < 13) {
+          const ramp = Math.min(1, (t - 3) / 1.5) * Math.min(1, (13 - t) / 1.5);
+          phiDeg = 38 * ramp;
+          phiDotDeg = (phiDeg - lastTrueAngle) / dt;
+        }
+      }
+      lastTrueAngle = phiDeg;
+
+      const sensorPhiDeg = phiDeg + cfg.mountError;
+      const sensorPhiRad = sensorPhiDeg * Math.PI / 180;
+      const truePhiRad = phiDeg * Math.PI / 180;
+
+      const g = 9.81;
+      const psiDotRad = (g * Math.tan(truePhiRad)) / Math.max(speed, 5);
+      const psiDotDeg = psiDotRad * 180 / Math.PI;
+
+      const effBias = cfg.simBias - cfg.calGyroBias;
+      const wx = phiDotDeg + effBias + randn() * 0.35;
+      const wy = psiDotDeg * Math.sin(sensorPhiRad) + thetaDotDeg + randn() * 0.25;
+      const wz = psiDotDeg * Math.cos(sensorPhiRad) + randn() * 0.25;
+
+      const ax = axLong + randn() * 0.04;
+      const ay = Math.sin(cfg.mountError * Math.PI / 180) + randn() * 0.04;
+      const az = (1.0 / Math.max(0.25, Math.cos(truePhiRad))) * Math.cos(cfg.mountError * Math.PI / 180) + randn() * 0.04;
+
+      const aMag = Math.sqrt(ax * ax + ay * ay + az * az);
+      const phiAccDeg = Math.atan2(ay, az) * 180 / Math.PI;
+
+      // Modelo 1
+      const isTurning1 = (Math.abs(aMag - 1.0) > cfg.accThresh) || (Math.abs(wz) > cfg.m1Yaw);
+      const alphaEff = isTurning1 ? 1.0 : cfg.alpha;
+      phi1 = alphaEff * (phi1 + wx * dt) + (1 - alphaEff) * phiAccDeg;
+
+      // Modelo 2 (EKF)
+      const rate = wx - xBias;
+      xPhi += rate * dt;
+      P00 += dt * (dt * P11 - P01 - P10 + cfg.qAngle);
+      P01 -= dt * P11;
+      P10 -= dt * P11;
+      P11 += 0.00005 * dt;
+
+      let zMeas = null;
+      let R_meas = cfg.rStraight;
+      const absWz = Math.abs(wz);
+      let isTurning2 = false;
+
+      if (absWz >= cfg.m2Yaw) {
+        isTurning2 = true;
+        const signWz = wz >= 0 ? 1 : -1;
+        zMeas = Math.atan2(wy * signWz, absWz) * 180 / Math.PI;
+        R_meas = cfg.rTurn * (1 + 4 * Math.abs(axLong));
+      } else if (Math.abs(aMag - 1.0) < 0.12) {
+        zMeas = phiAccDeg;
+        R_meas = cfg.rStraight;
+      }
+
+      if (zMeas !== null) {
+        const S = P00 + R_meas;
+        const K0 = P00 / S;
+        const K1 = P10 / S;
+        const yInnov = zMeas - xPhi;
+        xPhi += K0 * yInnov;
+        xBias += K1 * yInnov;
+
+        const P00_t = P00, P01_t = P01;
+        P00 -= K0 * P00_t;
+        P01 -= K0 * P01_t;
+        P10 -= K1 * P00_t;
+        P11 -= K1 * P01_t;
+      }
+
+      const rawSelected = (cfg.model === 1) ? phi1 : xPhi;
+      let finalAngle = rawSelected - cfg.calOffset;
+      if (cfg.invertAxis) finalAngle = -finalAngle;
+
+      return {
+        est: finalAngle,
+        real: cfg.invertAxis ? -phiDeg : phiDeg,
+        wx,
+        aMag,
+        isTurning: (cfg.model === 1) ? isTurning1 : isTurning2
+      };
+    }
+
+    function updateHUD(sample) {
+      const ang = sample.est;
+      if (ang < maxLeft) maxLeft = ang;
+      if (ang > maxRight) maxRight = ang;
+
+      el('hudBikeGroup').setAttribute('transform', `rotate(${ang.toFixed(2)} 190 175)`);
+      el('hudAngleMain').textContent = fmtNeutral(ang);
+
+      const sideEl = el('hudSideLabel');
+      if (Math.abs(ang) < 1.5) {
+        sideEl.textContent = 'CENTRO';
+        sideEl.className = 'text-xs font-bold uppercase px-2 py-0.5 rounded bg-slate-800 text-slate-300';
+      } else if (ang < 0) {
+        sideEl.textContent = 'IZQ';
+        sideEl.className = 'text-xs font-bold uppercase px-2 py-0.5 rounded bg-sky-500/20 text-sky-300';
+      } else {
+        sideEl.textContent = 'DER';
+        sideEl.className = 'text-xs font-bold uppercase px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300';
+      }
+
+      const isOverLimit = Math.abs(ang) >= cfg.warnAngle;
+      el('limitBanner').classList.toggle('hidden', !isOverLimit);
+      const pointerColor = isOverLimit ? '#f43f5e' : (cfg.model === 1 ? '#38bdf8' : '#10b981');
+      el('hudPointerLine').setAttribute('stroke', pointerColor);
+      el('hudPointerTip').setAttribute('fill', pointerColor);
+      el('hudAngleMain').className = isOverLimit
+        ? 'mono text-4xl sm:text-5xl font-extrabold tracking-tight text-rose-400'
+        : 'mono text-4xl sm:text-5xl font-extrabold tracking-tight text-white';
+
+      const clamped = Math.max(-75, Math.min(75, ang));
+      if (Math.abs(clamped) < 0.8) {
+        el('hudActiveArc').setAttribute('d', '');
+      } else {
+        const r = 140, cx = 190, cy = 175;
+        const startRad = -Math.PI / 2;
+        const endRad = startRad + (clamped * Math.PI / 180);
+        const x1 = cx + r * Math.cos(startRad);
+        const y1 = cy + r * Math.sin(startRad);
+        const x2 = cx + r * Math.cos(endRad);
+        const y2 = cy + r * Math.sin(endRad);
+        const sweep = clamped > 0 ? 1 : 0;
+        el('hudActiveArc').setAttribute('d', `M ${x1.toFixed(1)} ${y1.toFixed(1)} A ${r} ${r} 0 0 ${sweep} ${x2.toFixed(1)} ${y2.toFixed(1)}`);
+        el('hudActiveArc').setAttribute('stroke', pointerColor);
+      }
+
+      // Auxiliary lights: BLE ESP32 real state, Manual Override, or Auto Cornering with Hysteresis
+      if (isEspMode && bleLuxL !== null && bleLuxR !== null) {
+        auxLeftOn = bleLuxL;
+        auxRightOn = bleLuxR;
+      } else if (manualBothLights) {
+        auxLeftOn = true;
+        auxRightOn = true;
+      } else {
+        const onTh = cfg.lightThresh;
+        const offTh = Math.max(0.5, cfg.lightThresh - cfg.lightHyst);
+        if (ang <= -onTh) auxLeftOn = true;
+        else if (ang > -offTh) auxLeftOn = false;
+
+        if (ang >= onTh) auxRightOn = true;
+        else if (ang < offTh) auxRightOn = false;
+      }
+
+      el('lightLeftCard').className = auxLeftOn
+        ? 'bg-amber-500/20 border border-amber-400 rounded-xl px-3 py-2 flex items-center justify-between shadow-lg shadow-amber-500/20 transition-all shrink-0'
+        : 'bg-slate-900/70 border border-slate-800 rounded-xl px-3 py-2 flex items-center justify-between transition-all shrink-0';
+      el('lightLeftDot').className = auxLeftOn
+        ? 'w-2.5 h-2.5 rounded-full bg-amber-300 shadow-[0_0_8px_#fbbf24] transition-all'
+        : 'w-2.5 h-2.5 rounded-full bg-slate-600 transition-all';
+      el('lightLeftStatus').textContent = auxLeftOn ? 'ON' : 'OFF';
+      el('lightLeftStatus').className = auxLeftOn ? 'mono text-xs sm:text-sm font-extrabold text-amber-300' : 'mono text-xs sm:text-sm font-bold text-slate-500';
+      el('beamLeft').setAttribute('opacity', auxLeftOn ? '0.9' : '0');
+      el('haloLeft').setAttribute('opacity', auxLeftOn ? '1' : '0');
+      el('podLeft').setAttribute('fill', auxLeftOn ? '#fef08a' : '#1e293b');
+
+      el('lightRightCard').className = auxRightOn
+        ? 'bg-amber-500/20 border border-amber-400 rounded-xl px-3 py-2 flex items-center justify-between shadow-lg shadow-amber-500/20 transition-all shrink-0'
+        : 'bg-slate-900/70 border border-slate-800 rounded-xl px-3 py-2 flex items-center justify-between transition-all shrink-0';
+      el('lightRightDot').className = auxRightOn
+        ? 'w-2.5 h-2.5 rounded-full bg-amber-300 shadow-[0_0_8px_#fbbf24] transition-all'
+        : 'w-2.5 h-2.5 rounded-full bg-slate-600 transition-all';
+      el('lightRightStatus').textContent = auxRightOn ? 'ON' : 'OFF';
+      el('lightRightStatus').className = auxRightOn ? 'mono text-xs sm:text-sm font-extrabold text-amber-300' : 'mono text-xs sm:text-sm font-bold text-slate-500';
+      el('beamRight').setAttribute('opacity', auxRightOn ? '0.9' : '0');
+      el('haloRight').setAttribute('opacity', auxRightOn ? '1' : '0');
+      el('podRight').setAttribute('fill', auxRightOn ? '#fef08a' : '#1e293b');
+
+      el('hudMaxLeft').textContent = fmtNeutral(maxLeft);
+      el('hudMaxRight').textContent = fmtNeutral(maxRight);
+
+      el('hudGyroX').textContent = `${Math.abs(sample.wx).toFixed(1)} °/s`;
+      el('hudGForce').textContent = `${sample.aMag.toFixed(2)} g`;
+      el('hudErrorTiny').textContent = `Err: ${Math.abs(ang - sample.real).toFixed(1)}°`;
+
+      const st = el('hudStateTag');
+      if (manualBothLights) {
+        st.textContent = 'MANUAL ON';
+        st.className = 'mono text-[10px] font-semibold text-amber-300';
+      } else if (sample.isTurning) {
+        st.textContent = 'EN CURVA';
+        st.className = 'mono text-[10px] font-semibold text-amber-400';
+      } else {
+        st.textContent = 'RECTA';
+        st.className = 'mono text-[10px] font-semibold text-emerald-400';
+      }
+
+      chartEst.push(Number(ang.toFixed(2)));
+      chartReal.push(Number(sample.real.toFixed(2)));
+      if (chartEst.length > MAX_PTS) {
+        chartEst.shift();
+        chartReal.shift();
+      }
+      if (liveChart) liveChart.update('none');
+    }
+
+    function initChart() {
+      const ctx = el('liveChart').getContext('2d');
+      liveChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: chartLabels,
+          datasets: [
+            { label: 'Estimado', data: chartEst, borderColor: '#38bdf8', borderWidth: 1.8, pointRadius: 0, tension: 0.2 },
+            { label: 'Real', data: chartReal, borderColor: '#64748b', borderWidth: 1, borderDash: [3, 3], pointRadius: 0 }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { display: false },
+            y: { min: -55, max: 55, ticks: { display: false }, grid: { color: '#1e293b' } }
+          }
+        }
+      });
+    }
+
+    function syncHudBadges() {
+      if (cfg.model === 1) {
+        el('activeModelBadge').textContent = 'MOD 1 · Complementario';
+        el('activeModelBadge').className = 'hidden md:inline-block mono text-[10px] px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 truncate';
+        if (liveChart) liveChart.data.datasets[0].borderColor = '#38bdf8';
+      } else {
+        el('activeModelBadge').textContent = 'MOD 2 · EKF 3D';
+        el('activeModelBadge').className = 'hidden md:inline-block mono text-[10px] px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 truncate';
+        if (liveChart) liveChart.data.datasets[0].borderColor = '#10b981';
+      }
+
+      el('hudQuickThresh').textContent = `${cfg.lightThresh}°`;
+      el('hudOffsetTag').textContent = fmtNeutral(cfg.calOffset);
+
+      el('btnManualLights').textContent = manualBothLights ? 'Modo: MANUAL (Ambas ON)' : 'Modo: Auto (Curva)';
+      el('btnManualLights').className = manualBothLights
+        ? 'w-full py-2.5 px-2 text-xs sm:text-sm font-extrabold uppercase tracking-wide rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 transition shadow-md shadow-amber-500/20'
+        : 'w-full py-2.5 px-2 text-xs sm:text-sm font-extrabold uppercase tracking-wide rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 transition';
+
+      el('simScenario').value = cfg.scenario;
+      const isManual = cfg.scenario === 'manual';
+      const isPhoneTilt = cfg.scenario === 'phone_tilt';
+      el('manualControls').classList.toggle('hidden', !isManual);
+      el('manualControls').classList.toggle('flex', isManual);
+      el('phoneTiltControls').classList.toggle('hidden', !isPhoneTilt);
+      el('phoneTiltControls').classList.toggle('flex', isPhoneTilt);
+    }
+
+    function syncDraftToSettingsUI() {
+      if (draftCfg.model === 1) {
+        el('chooseAlt1').className = 'p-3 rounded-xl border text-left transition bg-sky-500/15 border-sky-500/50';
+        el('chooseAlt2').className = 'p-3 rounded-xl border text-left transition bg-slate-900 border-slate-800 hover:border-slate-700';
+        el('configAlt1').classList.remove('hidden');
+        el('configAlt2').classList.add('hidden');
+      } else {
+        el('chooseAlt2').className = 'p-3 rounded-xl border text-left transition bg-emerald-500/15 border-emerald-500/50';
+        el('chooseAlt1').className = 'p-3 rounded-xl border text-left transition bg-slate-900 border-slate-800 hover:border-slate-700';
+        el('configAlt2').classList.remove('hidden');
+        el('configAlt1').classList.add('hidden');
+      }
+
+      el('cfgAlpha').value = draftCfg.alpha;
+      el('cfgLblAlpha').textContent = draftCfg.alpha.toFixed(3);
+      el('cfgAccThresh').value = draftCfg.accThresh;
+      el('cfgLblAccThresh').textContent = `${draftCfg.accThresh.toFixed(2)} g`;
+      el('cfgM1Yaw').value = draftCfg.m1Yaw;
+      el('cfgLblM1Yaw').textContent = `${draftCfg.m1Yaw} °/s`;
+
+      el('cfgQAngle').value = draftCfg.qAngle;
+      el('cfgLblQAngle').textContent = draftCfg.qAngle.toFixed(4);
+      el('cfgRStraight').value = draftCfg.rStraight;
+      el('cfgLblRStraight').textContent = draftCfg.rStraight.toFixed(3);
+      el('cfgRTurn').value = draftCfg.rTurn;
+      el('cfgLblRTurn').textContent = draftCfg.rTurn.toFixed(2);
+      el('cfgM2Yaw').value = draftCfg.m2Yaw;
+      el('cfgLblM2Yaw').textContent = `${draftCfg.m2Yaw} °/s`;
+
+      el('cfgMountError').value = draftCfg.mountError;
+      el('lblMountError').textContent = fmtNeutral(draftCfg.mountError, true);
+      el('lblCalOffset').textContent = `Offset: ${fmtNeutral(draftCfg.calOffset, true)}`;
+
+      el('cfgInvertAxis').checked = draftCfg.invertAxis;
+      el('cfgSimBias').value = draftCfg.simBias;
+      el('lblSimBias').textContent = `${draftCfg.simBias.toFixed(2)} °/s`;
+      el('lblBiasStatus').textContent = `Bias neto: ${(draftCfg.simBias - draftCfg.calGyroBias).toFixed(2)}°/s`;
+
+      el('cfgLightThresh').value = draftCfg.lightThresh;
+      el('lblLightThresh').textContent = `${draftCfg.lightThresh}°`;
+      el('cfgLightHyst').value = draftCfg.lightHyst;
+      el('lblLightHyst').textContent = `${draftCfg.lightHyst.toFixed(1)}°`;
+      el('cfgWarnAngle').value = draftCfg.warnAngle;
+      el('lblWarnAngle').textContent = `${draftCfg.warnAngle}°`;
+
+      el('unsavedBadge').classList.toggle('hidden', !hasUnsaved);
+    }
+
+    function markDraftDirty() {
+      hasUnsaved = JSON.stringify(draftCfg) !== JSON.stringify(cfg);
+      el('unsavedBadge').classList.toggle('hidden', !hasUnsaved);
+    }
+
+    async function sendWsCmd(obj) {
+      if (!bleCmdChar) return false;
+      const bytes = new TextEncoder().encode(JSON.stringify(obj));
+      try {
+        await bleCmdChar.writeValueWithoutResponse(bytes);
+        return true;
+      } catch (e) {
+        try {
+          await bleCmdChar.writeValue(bytes);
+          return true;
+        } catch (err) {
+          return false;
+        }
+      }
+    }
+
+    function syncCfgToEsp() {
+      sendWsCmd({
+        cmd: 'setConfig',
+        model: cfg.model,
+        alpha: cfg.alpha,
+        accThresh: cfg.accThresh,
+        m1Yaw: cfg.m1Yaw,
+        qAngle: cfg.qAngle,
+        rStraight: cfg.rStraight,
+        rTurn: cfg.rTurn,
+        m2Yaw: cfg.m2Yaw,
+        invertAxis: cfg.invertAxis,
+        lightThresh: cfg.lightThresh,
+        lightHyst: cfg.lightHyst
+      });
+    }
+
+    function calibrateZeroNow() {
+      if (isEspMode && bleCmdChar) {
+        sendWsCmd({ cmd: 'tare' });
+        maxLeft = 0; maxRight = 0;
+        showToast('Solicitando tarado a 0° en ESP32...');
+        return;
+      }
+      const rawCurrent = (cfg.model === 1) ? phi1 : xPhi;
+      cfg.calOffset = rawCurrent;
+      draftCfg.calOffset = rawCurrent;
+      maxLeft = 0;
+      maxRight = 0;
+      saveCfgToStorage();
+      syncHudBadges();
+      syncDraftToSettingsUI();
+      showToast(`Calibrado a 0° (Offset: ${fmtNeutral(cfg.calOffset, true)})`);
+    }
+
+    // --- Phone Inclinometer (DeviceOrientation + DeviceMotion fallback) ---
+    function handleOrientation(e) {
+      if (e.beta === null && e.gamma === null) return;
+      phoneSensorActive = true;
+      const angle = (screen.orientation && typeof screen.orientation.angle === 'number')
+        ? screen.orientation.angle
+        : (window.orientation || 0);
+
+      let tilt = 0;
+      if (angle === 90) tilt = e.beta || 0;
+      else if (angle === -90 || angle === 270) tilt = -(e.beta || 0);
+      else tilt = e.gamma || 0;
+
+      phoneTiltDeg = Math.max(-55, Math.min(55, tilt));
+      el('phoneTiltReadout').textContent = fmtNeutral(phoneTiltDeg, true);
+    }
+
+    function handleMotion(e) {
+      if (phoneSensorActive) return; // prefer orientation if available
+      const ag = e.accelerationIncludingGravity;
+      if (!ag || ag.x === null || ag.y === null || ag.z === null) return;
+      phoneSensorActive = true;
+      const angle = (screen.orientation && typeof screen.orientation.angle === 'number')
+        ? screen.orientation.angle
+        : (window.orientation || 0);
+      let tilt = 0;
+      if (angle === 90) tilt = Math.atan2(ag.y, ag.z) * 180 / Math.PI;
+      else if (angle === -90 || angle === 270) tilt = -Math.atan2(ag.y, ag.z) * 180 / Math.PI;
+      else tilt = Math.atan2(ag.x, ag.z) * 180 / Math.PI;
+
+      phoneTiltDeg = Math.max(-55, Math.min(55, tilt));
+      el('phoneTiltReadout').textContent = fmtNeutral(phoneTiltDeg, true);
+    }
+
+    async function enablePhoneSensor() {
+      phoneSensorActive = false;
+      try {
+        if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+          const res = await DeviceOrientationEvent.requestPermission();
+          if (res !== 'granted') {
+            showToast('Permiso de giroscopio denegado');
+            return;
+          }
+        }
+        if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+          await DeviceMotionEvent.requestPermission();
+        }
+        window.addEventListener('deviceorientation', handleOrientation);
+        window.addEventListener('devicemotion', handleMotion);
+        el('btnEnableGyro').textContent = 'Escuchando...';
+        showToast('Incliná tu teléfono para probar');
+        setTimeout(() => {
+          if (phoneSensorActive) {
+            el('btnEnableGyro').textContent = 'Sensor Activo';
+            el('btnEnableGyro').className = 'px-2.5 py-1 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[11px] font-semibold';
+          } else {
+            el('btnEnableGyro').textContent = 'Reintentar Sensor';
+            showToast('Sin acceso a sensor (requiere HTTPS fuera de vista previa)');
+          }
+        }, 1200);
+      } catch (err) {
+        showToast('Sensor bloqueado en este navegador (requiere HTTPS)');
+      }
+    }
+
+    el('btnEnableGyro').addEventListener('click', enablePhoneSensor);
+
+    // --- Switch Simulator <-> ESP32 Search Mode ---
+    function enterEspMode() {
+      isEspMode = true;
+      el('simBar').classList.add('hidden');
+      el('espBar').classList.remove('hidden');
+      el('espBar').classList.add('flex');
+      el('connLabel').textContent = 'ESP32';
+      el('connLabel').className = 'text-[10px] font-bold tracking-wide text-amber-300';
+      el('connDot').className = 'w-2 h-2 rounded-full bg-amber-400 shrink-0';
+      el('btnConnPill').className = 'flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/30 hover:bg-amber-500/20 transition shrink-0';
+    }
+
+    function enterSimMode() {
+      isEspMode = false;
+      bleLuxL = null;
+      bleLuxR = null;
+      if (bleDevice && bleDevice.gatt && bleDevice.gatt.connected) {
+        try { bleDevice.gatt.disconnect(); } catch (e) {}
+      }
+      bleTelChar = null;
+      bleCmdChar = null;
+      el('btnScanEsp').textContent = 'Conectar Bluetooth';
+      el('espScanStatus').textContent = 'Listo para conectar por BLE';
+      el('espBar').classList.add('hidden');
+      el('espBar').classList.remove('flex');
+      el('simBar').classList.remove('hidden');
+      el('connLabel').textContent = 'SIMULADOR';
+      el('connLabel').className = 'text-[10px] font-bold tracking-wide text-emerald-300';
+      el('connDot').className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0';
+      el('btnConnPill').className = 'flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 hover:bg-emerald-500/20 transition shrink-0';
+      showToast('Modo Simulador activo');
+    }
+
+    el('btnExitSimToEsp').addEventListener('click', enterEspMode);
+    el('btnBackToSim').addEventListener('click', enterSimMode);
+    el('btnConnPill').addEventListener('click', () => {
+      if (isEspMode) enterSimMode();
+      else enterEspMode();
+    });
+
+    el('btnScanEsp').addEventListener('click', async () => {
+      if (bleDevice && bleDevice.gatt && bleDevice.gatt.connected) {
+        bleDevice.gatt.disconnect();
+        el('btnScanEsp').textContent = 'Conectar Bluetooth';
+        el('espScanStatus').textContent = 'Desconectado';
+        el('connLabel').textContent = 'ESP32';
+        el('connLabel').className = 'text-[10px] font-bold tracking-wide text-amber-300';
+        el('connDot').className = 'w-2 h-2 rounded-full bg-amber-400 shrink-0';
+        showToast('Bluetooth desconectado');
+        return;
+      }
+
+      if (!navigator.bluetooth) {
+        el('espScanStatus').textContent = 'Requiere Chrome Android + https://';
+        showToast('Web Bluetooth requiere Chrome en Android/PC bajo https://');
+        return;
+      }
+
+      try {
+        el('espScanStatus').textContent = 'Buscando CornetLight...';
+        bleDevice = await navigator.bluetooth.requestDevice({
+          filters: [
+            { services: [BLE_SERVICE_UUID] },
+            { namePrefix: 'Cornet' },
+            { namePrefix: 'Corner' }
+          ],
+          optionalServices: [BLE_SERVICE_UUID]
+        });
+
+        bleDevice.addEventListener('gattserverdisconnected', () => {
+          bleTelChar = null;
+          bleCmdChar = null;
+          bleLuxL = null;
+          bleLuxR = null;
+          el('btnScanEsp').textContent = 'Conectar Bluetooth';
+          el('espScanStatus').textContent = 'ESP32 desconectado';
+          el('connLabel').textContent = 'ESP32';
+          el('connLabel').className = 'text-[10px] font-bold tracking-wide text-amber-300';
+          el('connDot').className = 'w-2 h-2 rounded-full bg-amber-400 shrink-0';
+          showToast('Se desconectó el ESP32');
+        });
+
+        const server = await bleDevice.gatt.connect();
+        const service = await server.getPrimaryService(BLE_SERVICE_UUID);
+        bleTelChar = await service.getCharacteristic(BLE_TEL_UUID);
+        bleCmdChar = await service.getCharacteristic(BLE_CMD_UUID);
+
+        await bleTelChar.startNotifications();
+        bleTelChar.addEventListener('characteristicvaluechanged', (ev) => {
+          try {
+            const raw = new TextDecoder().decode(ev.target.value);
+            const d = JSON.parse(raw);
+            if (typeof d.calEvent === 'number') {
+              if (d.calEvent === 1) showToast('ESP32 tarado a 0°');
+              else if (d.calEvent === 2) showToast('Giroscopio ESP32 calibrado');
+              else if (d.calEvent === -1) showToast('Calibración rechazada: moto en movimiento');
+            }
+            if (typeof d.luxL !== 'undefined') bleLuxL = Boolean(d.luxL);
+            if (typeof d.luxR !== 'undefined') bleLuxR = Boolean(d.luxR);
+            if (typeof d.thresh === 'number') {
+              cfg.lightThresh = d.thresh;
+              el('hudQuickThresh').textContent = `${cfg.lightThresh}°`;
+            }
+            if (typeof d.manual !== 'undefined') {
+              manualBothLights = Boolean(d.manual);
+              syncHudBadges();
+            }
+            if (typeof d.angle === 'number') {
+              const turning = (typeof d.turn !== 'undefined') ? Boolean(d.turn) : (Math.abs(d.angle) > 5);
+              updateHUD({ est: d.angle, real: d.angle, wx: d.wx || 0, aMag: d.g || 1, isTurning: turning });
+            }
+          } catch (e) {}
+        });
+
+        el('btnScanEsp').textContent = 'Desconectar';
+        el('espScanStatus').textContent = `Conectado (${bleDevice.name || 'CornetLight'})`;
+        el('connLabel').textContent = 'BLE OK';
+        el('connLabel').className = 'text-[10px] font-bold tracking-wide text-emerald-300';
+        el('connDot').className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0';
+        showToast('Conectado por Bluetooth al ESP32');
+      } catch (e) {
+        if (e && e.name !== 'NotFoundError') {
+          el('espScanStatus').textContent = 'Error de conexión BLE';
+          showToast('No se pudo conectar por Bluetooth');
+        } else {
+          el('espScanStatus').textContent = 'Listo para conectar por BLE';
+        }
+      }
+    });
+
+    // --- Quick Access Lights Controls ---
+    el('btnQuickThreshMinus').addEventListener('click', () => {
+      cfg.lightThresh = Math.max(3, cfg.lightThresh - 1);
+      saveCfgToStorage();
+      syncHudBadges();
+      if (isEspMode) syncCfgToEsp();
+      showToast(`Umbral de luces: ${cfg.lightThresh}°`);
+    });
+
+    el('btnQuickThreshPlus').addEventListener('click', () => {
+      cfg.lightThresh = Math.min(30, cfg.lightThresh + 1);
+      saveCfgToStorage();
+      syncHudBadges();
+      if (isEspMode) syncCfgToEsp();
+      showToast(`Umbral de luces: ${cfg.lightThresh}°`);
+    });
+
+    el('btnManualLights').addEventListener('click', () => {
+      manualBothLights = !manualBothLights;
+      syncHudBadges();
+      if (isEspMode) sendWsCmd({ cmd: 'manualLights', value: manualBothLights });
+      showToast(manualBothLights ? 'Luces en modo MANUAL (Ambas ON)' : 'Luces en modo AUTO (Curva)');
+    });
+
+    // --- Fullscreen ---
+    function applyFullscreenLayout(full) {
+      const ch = el('phoneChassis');
+      ch.classList.toggle('phone-fullscreen', full);
+      ch.classList.toggle('phone-frame', !full);
+      document.body.classList.toggle('is-fs', full);
+      el('btnToggleFrame').textContent = full ? 'Marco Móvil' : 'Expandir Pantalla';
+    }
+
+    async function toggleRealFullscreen() {
+      const isCurrentlyFs = !!document.fullscreenElement || el('phoneChassis').classList.contains('phone-fullscreen');
+      if (!isCurrentlyFs) {
+        applyFullscreenLayout(true);
+        try {
+          if (document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen();
+          if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape');
+        } catch (e) {}
+      } else {
+        applyFullscreenLayout(false);
+        try {
+          if (document.fullscreenElement && document.exitFullscreen) await document.exitFullscreen();
+        } catch (e) {}
+      }
+    }
+
+    el('btnToggleFrame').addEventListener('click', toggleRealFullscreen);
+    el('btnHudFullscreen').addEventListener('click', toggleRealFullscreen);
+    document.addEventListener('fullscreenchange', () => {
+      if (!document.fullscreenElement) applyFullscreenLayout(false);
+    });
+
+    // --- Settings Drawer with Save/Cancel Changes Confirmation ---
+    el('btnOpenSettings').addEventListener('click', () => {
+      draftCfg = { ...cfg };
+      hasUnsaved = false;
+      syncDraftToSettingsUI();
+      el('confirmChangesModal').classList.add('hidden');
+      el('confirmChangesModal').classList.remove('flex');
+      el('settingsOverlay').classList.remove('hidden');
+    });
+
+    el('btnCloseSettings').addEventListener('click', () => {
+      if (hasUnsaved) {
+        el('confirmChangesModal').classList.remove('hidden');
+        el('confirmChangesModal').classList.add('flex');
+      } else {
+        el('settingsOverlay').classList.add('hidden');
+      }
+    });
+
+    el('btnConfirmSave').addEventListener('click', () => {
+      cfg = { ...draftCfg };
+      hasUnsaved = false;
+      saveCfgToStorage();
+      syncHudBadges();
+      if (isEspMode) syncCfgToEsp();
+      el('confirmChangesModal').classList.add('hidden');
+      el('confirmChangesModal').classList.remove('flex');
+      el('settingsOverlay').classList.add('hidden');
+      showToast('Configuración guardada');
+    });
+
+    el('btnConfirmDiscard').addEventListener('click', () => {
+      draftCfg = { ...cfg };
+      hasUnsaved = false;
+      syncDraftToSettingsUI();
+      el('confirmChangesModal').classList.add('hidden');
+      el('confirmChangesModal').classList.remove('flex');
+      el('settingsOverlay').classList.add('hidden');
+      showToast('Cambios descartados');
+    });
+
+    el('btnConfirmStay').addEventListener('click', () => {
+      el('confirmChangesModal').classList.add('hidden');
+      el('confirmChangesModal').classList.remove('flex');
+    });
+
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach(b => {
+          b.className = 'tab-btn text-left px-3 py-2 rounded-lg text-xs font-semibold text-slate-400 hover:bg-slate-800';
+        });
+        btn.className = 'tab-btn text-left px-3 py-2 rounded-lg text-xs font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30';
+        const target = btn.getAttribute('data-tab');
+        document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+        el(target).classList.remove('hidden');
+      });
+    });
+
+    el('chooseAlt1').addEventListener('click', () => {
+      draftCfg.model = 1; markDraftDirty(); syncDraftToSettingsUI();
+    });
+    el('chooseAlt2').addEventListener('click', () => {
+      draftCfg.model = 2; markDraftDirty(); syncDraftToSettingsUI();
+    });
+
+    const bindDraftSlider = (id, key, transform = parseFloat) => {
+      el(id).addEventListener('input', (e) => {
+        draftCfg[key] = transform(e.target.value);
+        markDraftDirty();
+        syncDraftToSettingsUI();
+      });
+    };
+    bindDraftSlider('cfgAlpha', 'alpha');
+    bindDraftSlider('cfgAccThresh', 'accThresh');
+    bindDraftSlider('cfgM1Yaw', 'm1Yaw', (v) => parseInt(v, 10));
+    bindDraftSlider('cfgQAngle', 'qAngle');
+    bindDraftSlider('cfgRStraight', 'rStraight');
+    bindDraftSlider('cfgRTurn', 'rTurn');
+    bindDraftSlider('cfgM2Yaw', 'm2Yaw', (v) => parseInt(v, 10));
+    bindDraftSlider('cfgMountError', 'mountError');
+    bindDraftSlider('cfgSimBias', 'simBias');
+    bindDraftSlider('cfgLightThresh', 'lightThresh', (v) => parseInt(v, 10));
+    bindDraftSlider('cfgLightHyst', 'lightHyst');
+    bindDraftSlider('cfgWarnAngle', 'warnAngle', (v) => parseInt(v, 10));
+
+    el('cfgInvertAxis').addEventListener('change', (e) => {
+      draftCfg.invertAxis = e.target.checked;
+      markDraftDirty();
+    });
+
+    el('btnQuickZero').addEventListener('click', calibrateZeroNow);
+    el('btnCalibrateZero').addEventListener('click', calibrateZeroNow);
+    el('btnResetCalib').addEventListener('click', () => {
+      draftCfg.calOffset = 0.0; draftCfg.mountError = 0.0;
+      markDraftDirty(); syncDraftToSettingsUI();
+      showToast('Offset puesto en 0.0° (guardá al salir)');
+    });
+    el('btnCalGyroBias').addEventListener('click', () => {
+      if (isEspMode && bleCmdChar) {
+        sendWsCmd({ cmd: 'calGyro' });
+        showToast('Calibrando giroscopio en ESP32 (no muevas la moto)...');
+        return;
+      }
+      draftCfg.calGyroBias = draftCfg.simBias; xBias = 0;
+      markDraftDirty(); syncDraftToSettingsUI();
+      showToast(`Bias tarado (${draftCfg.calGyroBias.toFixed(2)} °/s)`);
+    });
+
+    el('btnResetMax').addEventListener('click', () => {
+      maxLeft = 0; maxRight = 0;
+      showToast('Máximos reiniciados');
+    });
+
+    el('btnPlayPause').addEventListener('click', () => {
+      isPlaying = !isPlaying;
+      el('btnPlayPause').textContent = isPlaying ? 'Pausar' : 'Reanudar';
+      el('btnPlayPause').className = isPlaying
+        ? 'px-2.5 py-1 rounded-md bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-[11px] shrink-0'
+        : 'px-2.5 py-1 rounded-md bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-[11px] shrink-0';
+    });
+
+    el('simScenario').addEventListener('change', (e) => {
+      cfg.scenario = e.target.value;
+      saveCfgToStorage();
+      syncHudBadges();
+      if (cfg.scenario === 'phone_tilt' && typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission !== 'function') {
+        enablePhoneSensor();
+      }
+    });
+
+    el('manualAngleSlider').addEventListener('input', (e) => {
+      el('manualAngleVal').textContent = fmtNeutral(parseFloat(e.target.value), true);
+    });
+
+    el('btnRestoreAll').addEventListener('click', () => {
+      draftCfg = { ...defaultCfg };
+      markDraftDirty();
+      syncDraftToSettingsUI();
+      showToast('Valores de fábrica cargados (guardá al salir)');
+    });
+
+    function buildGaugeTicks() {
+      const g = el('gaugeTicks');
+      const cx = 190, cy = 175, rOuter = 132, rMajor = 122, rMinor = 127;
+      let html = '';
+      for (let deg = -75; deg <= 75; deg += 5) {
+        const rad = (-90 + deg) * Math.PI / 180;
+        const isMajor = (deg % 15 === 0);
+        const rIn = isMajor ? rMajor : rMinor;
+        const x1 = cx + rIn * Math.cos(rad);
+        const y1 = cy + rIn * Math.sin(rad);
+        const x2 = cx + rOuter * Math.cos(rad);
+        const y2 = cy + rOuter * Math.sin(rad);
+        const color = Math.abs(deg) >= 45 ? '#f43f5e' : (isMajor ? '#64748b' : '#334155');
+        const sw = isMajor ? '1.8' : '1';
+        html += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${color}" stroke-width="${sw}" />`;
+      }
+      g.innerHTML = html;
+    }
+
+    let loopTimer = null;
+    function startLoop() {
+      if (loopTimer) clearInterval(loopTimer);
+      loopTimer = setInterval(() => {
+        if (!isPlaying || isEspMode) return;
+        let lastSample = null;
+        for (let s = 0; s < 5; s++) {
+          lastSample = stepPhysics(0.01);
+        }
+        if (lastSample) updateHUD(lastSample);
+      }, 50);
+    }
+
+    window.addEventListener('load', () => {
+      buildGaugeTicks();
+      initChart();
+      syncHudBadges();
+      startLoop();
+
+    });
+  </script>
+</body>
+</html>

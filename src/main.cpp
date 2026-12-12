@@ -1,0 +1,172 @@
+#include <Arduino.h>
+#include <math.h>
+#include "config.h"
+#include "mpu6050_driver.h"
+#include "lean_estimator.h"
+#include "relay_control.h"
+#include "ble_comms.h"
+
+SystemConfig gConfig;
+TelemetryData gTelemetry;
+SemaphoreHandle_t gMutex = nullptr;
+
+volatile float gPhoneSpeedKmh = 0.0f;
+volatile unsigned long gLastSpeedMs = 0;
+
+volatile bool gRequestTareZero = false;
+volatile bool gRequestGyroCal  = false;
+volatile bool gConfigDirty     = false;
+volatile int  gCalNotifyCode   = 0;
+
+volatile bool gRemoteLightsActive = false;
+volatile bool gRemoteLeft         = false;
+volatile bool gRemoteRight        = false;
+volatile unsigned long gLastRemoteLightsMs = 0;
+
+static Mpu6050Driver imu;
+static LeanEstimator estimator;
+static RelayControl relays;
+static BleComms comms;
+
+// ====================================================
+// TAREA CORE 1: SENSORIZACIÓN 100 Hz + SALIDA DE RELÉS
+// ====================================================
+void TaskSensorAndLights(void* pvParameters) {
+  (void)pvParameters;
+
+  relays.begin();
+  bool mpuOk = imu.begin(PIN_I2C_SDA, PIN_I2C_SCL);
+  Serial.println(mpuOk ? "[MPU6050] Inicializado OK (DLPF 21Hz) en Core 1." : "[MPU6050] Error I2C (0x68).");
+
+  SystemConfig localCfg;
+  if (xSemaphoreTake(gMutex, portMAX_DELAY) == pdTRUE) {
+    localCfg = gConfig;
+    xSemaphoreGive(gMutex);
+  }
+
+  TickType_t lastWakeTime = xTaskGetTickCount();
+  const TickType_t periodTicks = pdMS_TO_TICKS(10); // 100 Hz
+  unsigned long prevMicros = micros();
+
+  for (;;) {
+    vTaskDelayUntil(&lastWakeTime, periodTicks);
+
+    unsigned long nowMicros = micros();
+    float dt = (nowMicros - prevMicros) * 1e-6f;
+    prevMicros = nowMicros;
+    if (dt < 0.001f || dt > 0.05f) dt = 0.01f;
+
+    if (xSemaphoreTake(gMutex, pdMS_TO_TICKS(2)) == pdTRUE) {
+      localCfg = gConfig;
+      xSemaphoreGive(gMutex);
+    }
+
+    ImuRawData raw = imu.readScaled(localCfg.gyroBiasX, localCfg.gyroBiasY, localCfg.gyroBiasZ);
+    float totalG = sqrtf(raw.ax * raw.ax + raw.ay * raw.ay + raw.az * raw.az);
+
+    bool isStationary = raw.valid &&
+                        fabsf(raw.gx) < 3.0f &&
+                        fabsf(raw.gy) < 3.0f &&
+                        fabsf(raw.gz) < 3.0f &&
+                        fabsf(totalG - 1.0f) < 0.12f;
+
+    if (gRequestGyroCal) {
+      gRequestGyroCal = false;
+      if (!isStationary) {
+        gCalNotifyCode = -1;
+        Serial.println("[CAL] Rechazada: la moto está en movimiento.");
+      } else {
+        float bx = 0, by = 0, bz = 0;
+        if (imu.calibrateGyroBias(bx, by, bz, 250)) {
+          if (xSemaphoreTake(gMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
+            gConfig.gyroBiasX = bx;
+            gConfig.gyroBiasY = by;
+            gConfig.gyroBiasZ = bz;
+            localCfg = gConfig;
+            gConfigDirty = true;
+            xSemaphoreGive(gMutex);
+          }
+          estimator.reset();
+          prevMicros = micros();
+          gCalNotifyCode = 2;
+          Serial.printf("[CAL] Bias guardado: X=%.2f Y=%.2f Z=%.2f\n", bx, by, bz);
+        } else {
+          gCalNotifyCode = -1;
+        }
+      }
+    }
+
+    bool isTurning = false;
+    float rawAngle = 0.0f;
+    float estAngle = 0.0f;
+    bool luxL = false, luxR = false;
+
+    if (raw.valid) {
+      estAngle = estimator.update(raw, localCfg, dt, isTurning, rawAngle);
+
+      if (gRequestTareZero) {
+        gRequestTareZero = false;
+        if (!isStationary) {
+          gCalNotifyCode = -1;
+          Serial.println("[CAL] Tare rechazado: la moto está en movimiento.");
+        } else {
+          if (xSemaphoreTake(gMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
+            gConfig.calOffset = rawAngle;
+            localCfg = gConfig;
+            gConfigDirty = true;
+            xSemaphoreGive(gMutex);
+          }
+          estAngle = 0.0f;
+          gCalNotifyCode = 1;
+          Serial.printf("[CAL] Tarado a 0° (Offset=%.2f°)\n", localCfg.calOffset);
+        }
+      }
+
+      bool speedValid = (millis() - gLastSpeedMs) < 3000;
+      relays.update(estAngle, localCfg, gPhoneSpeedKmh, speedValid, luxL, luxR);
+    } else {
+      relays.forceOff(luxL, luxR);
+    }
+
+    if (xSemaphoreTake(gMutex, pdMS_TO_TICKS(2)) == pdTRUE) {
+      gTelemetry.angleDeg     = estAngle;
+      gTelemetry.wxDegS       = raw.gx;
+      gTelemetry.totalG       = totalG;
+      gTelemetry.tempC        = raw.tempC;
+      gTelemetry.lightLeftOn  = luxL;
+      gTelemetry.lightRightOn = luxR;
+      gTelemetry.isTurning    = isTurning;
+      gTelemetry.mpuOk        = raw.valid;
+      xSemaphoreGive(gMutex);
+    }
+  }
+}
+
+// ====================================================
+// TAREA CORE 0: BLE GATT (NimBLE) + NVS + MONITOR SERIE
+// ====================================================
+void TaskBleAndNvs(void* pvParameters) {
+  (void)pvParameters;
+  comms.begin();
+
+  for (;;) {
+    comms.loop();
+    vTaskDelay(pdMS_TO_TICKS(10));
+  }
+}
+
+void setup() {
+  Serial.begin(115200);
+  delay(200);
+  Serial.println("\n=== Cornet Light V3 BLE (ESP32 Dual-Core) ===");
+
+  gMutex = xSemaphoreCreateMutex();
+  comms.loadConfigFromNVS(gConfig);
+
+  xTaskCreatePinnedToCore(TaskSensorAndLights, "TaskSensor", 6144, nullptr, 2, nullptr, 1);
+  xTaskCreatePinnedToCore(TaskBleAndNvs,       "TaskBle",    8192, nullptr, 1, nullptr, 0);
+}
+
+void loop() {
+  vTaskDelay(pdMS_TO_TICKS(1000));
+}
