@@ -647,13 +647,13 @@
 
     const defaultCfg = {
       model: 1,
-      alpha: 0.980,
+      alpha: 0.985,
       accThresh: 0.08,
-      m1Yaw: 6,
-      qAngle: 0.003,
-      rStraight: 0.04,
-      rTurn: 0.08,
-      m2Yaw: 8,
+      m1Yaw: 2,
+      qAngle: 0.004,
+      rStraight: 0.08,
+      rTurn: 0.10,
+      m2Yaw: 2,
       calOffset: 0.0,
       mountError: 0.0,
       invertAxis: false,
@@ -696,6 +696,7 @@
     const BLE_SERVICE_UUID = '4fafc201-1fb5-459e-8fcc-c5c9c331914b';
     const BLE_TEL_UUID     = 'beb5483e-36e1-4688-b7f5-ea07361b26a8';
     const BLE_CMD_UUID     = '1c95d5e3-d8f7-413a-bf3d-7a2e5d7be87e';
+    const BLE_CFG_UUID     = '2c84a1b0-36e1-4688-b7f5-ea07361b26a9';
 
     let isEspMode = false;
     let bleDevice = null;
@@ -1335,6 +1336,22 @@
         const service = await server.getPrimaryService(BLE_SERVICE_UUID);
         bleTelChar = await service.getCharacteristic(BLE_TEL_UUID);
         bleCmdChar = await service.getCharacteristic(BLE_CMD_UUID);
+        try {
+          const bleCfgChar = await service.getCharacteristic(BLE_CFG_UUID);
+          const cfgVal = await bleCfgChar.readValue();
+          const remoteCfg = JSON.parse(new TextDecoder().decode(cfgVal));
+          const syncKeys = ['model','alpha','accThresh','m1Yaw','qAngle','rStraight','rTurn','m2Yaw','invertAxis','lightThresh','lightHyst','calOffset'];
+          syncKeys.forEach(k => {
+            if (typeof remoteCfg[k] !== 'undefined') {
+              cfg[k] = remoteCfg[k];
+              draftCfg[k] = remoteCfg[k];
+            }
+          });
+          bleSyncedModel = true;
+          saveCfgToStorage();
+          syncHudBadges();
+          syncDraftToSettingsUI();
+        } catch (cfgErr) {}
 
         await bleTelChar.startNotifications();
         bleTelChar.addEventListener('characteristicvaluechanged', (ev) => {
@@ -1406,7 +1423,7 @@
       cfg.lightThresh = Math.max(3, cfg.lightThresh - 1);
       saveCfgToStorage();
       syncHudBadges();
-      if (isEspMode) syncCfgToEsp();
+      if (isEspMode) sendWsCmd({ cmd: 'setConfig', lightThresh: cfg.lightThresh });
       showToast(`Umbral de luces: ${cfg.lightThresh}°`);
     });
 
@@ -1414,7 +1431,7 @@
       cfg.lightThresh = Math.min(30, cfg.lightThresh + 1);
       saveCfgToStorage();
       syncHudBadges();
-      if (isEspMode) syncCfgToEsp();
+      if (isEspMode) sendWsCmd({ cmd: 'setConfig', lightThresh: cfg.lightThresh });
       showToast(`Umbral de luces: ${cfg.lightThresh}°`);
     });
 
@@ -1479,11 +1496,20 @@
     });
 
     el('btnConfirmSave').addEventListener('click', () => {
+      const espKeys = ['model','alpha','accThresh','m1Yaw','qAngle','rStraight','rTurn','m2Yaw','invertAxis','lightThresh','lightHyst'];
+      const diffPayload = { cmd: 'setConfig' };
+      let hasEspDiff = false;
+      espKeys.forEach(k => {
+        if (draftCfg[k] !== cfg[k]) {
+          diffPayload[k] = draftCfg[k];
+          hasEspDiff = true;
+        }
+      });
       cfg = { ...draftCfg };
       hasUnsaved = false;
       saveCfgToStorage();
       syncHudBadges();
-      if (isEspMode) syncCfgToEsp();
+      if (isEspMode && hasEspDiff) sendWsCmd(diffPayload);
       el('confirmChangesModal').classList.add('hidden');
       el('confirmChangesModal').classList.remove('flex');
       el('settingsOverlay').classList.add('hidden');

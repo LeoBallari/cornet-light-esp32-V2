@@ -27,6 +27,7 @@
 #define BLE_SERVICE_UUID  "4fafc201-1fb5-459e-8fcc-c5c9c331914b"
 #define BLE_CHAR_TEL_UUID "beb5483e-36e1-4688-b7f5-ea07361b26a8"
 #define BLE_CHAR_CMD_UUID "1c95d5e3-d8f7-413a-bf3d-7a2e5d7be87e"
+#define BLE_CHAR_CFG_UUID "2c84a1b0-36e1-4688-b7f5-ea07361b26a9"
 
 // ==========================================
 // 3. ESTRUCTURAS COMPARTIDAS (CORE 0 <-> CORE 1)

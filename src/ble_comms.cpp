@@ -8,6 +8,7 @@ static Preferences prefs;
 static NimBLEServer* pServer = nullptr;
 static NimBLECharacteristic* pTelChar = nullptr;
 static NimBLECharacteristic* pCmdChar = nullptr;
+static NimBLECharacteristic* pCfgChar = nullptr;
 static volatile bool gBleClientConnected = false;
 
 static float clampFinite(float val, float minV, float maxV, float fallback) {
@@ -15,6 +16,32 @@ static float clampFinite(float val, float minV, float maxV, float fallback) {
   if (val < minV) return minV;
   if (val > maxV) return maxV;
   return val;
+}
+
+static void updateCfgCharacteristic() {
+  if (!pCfgChar) return;
+  SystemConfig snapCfg;
+  if (xSemaphoreTake(gMutex, pdMS_TO_TICKS(15)) != pdTRUE) return;
+  snapCfg = gConfig;
+  xSemaphoreGive(gMutex);
+
+  JsonDocument doc;
+  doc["model"]       = snapCfg.model;
+  doc["alpha"]       = roundf(snapCfg.alpha * 10000.0f) / 10000.0f;
+  doc["accThresh"]   = roundf(snapCfg.accThresh * 1000.0f) / 1000.0f;
+  doc["m1Yaw"]       = roundf(snapCfg.m1Yaw * 10.0f) / 10.0f;
+  doc["qAngle"]      = roundf(snapCfg.qAngle * 10000.0f) / 10000.0f;
+  doc["rStraight"]   = roundf(snapCfg.rStraight * 1000.0f) / 1000.0f;
+  doc["rTurn"]       = roundf(snapCfg.rTurn * 1000.0f) / 1000.0f;
+  doc["m2Yaw"]       = roundf(snapCfg.m2Yaw * 10.0f) / 10.0f;
+  doc["invertAxis"]  = snapCfg.invertAxis;
+  doc["lightThresh"] = roundf(snapCfg.lightThresh * 10.0f) / 10.0f;
+  doc["lightHyst"]   = roundf(snapCfg.lightHyst * 10.0f) / 10.0f;
+  doc["calOffset"]   = roundf(snapCfg.calOffset * 100.0f) / 100.0f;
+
+  char buf[320];
+  size_t len = serializeJson(doc, buf, sizeof(buf));
+  pCfgChar->setValue((const uint8_t*)buf, len);
 }
 
 class ServerCallbacks : public NimBLEServerCallbacks {
@@ -144,7 +171,7 @@ void BleComms::handleCommandPayload(const char* payload, size_t length) {
 
 void BleComms::begin() {
   NimBLEDevice::init(BLE_DEVICE_NAME);
-  NimBLEDevice::setMTU(256);
+  NimBLEDevice::setMTU(512);
 
   pServer = NimBLEDevice::createServer();
   pServer->setCallbacks(new ServerCallbacks());
@@ -161,6 +188,12 @@ void BleComms::begin() {
     NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR
   );
   pCmdChar->setCallbacks(new CmdCallbacks());
+
+  pCfgChar = pService->createCharacteristic(
+    BLE_CHAR_CFG_UUID,
+    NIMBLE_PROPERTY::READ
+  );
+  updateCfgCharacteristic();
 
   pService->start();
   pServer->start();
@@ -221,6 +254,7 @@ void BleComms::loop() {
       gConfigDirty = false;
       xSemaphoreGive(gMutex);
       saveConfigToNVS(snapCfg);
+      updateCfgCharacteristic();
     }
   }
 
