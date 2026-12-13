@@ -53,6 +53,13 @@ void TaskSensorAndLights(void* pvParameters) {
   int tareCount = 0;
   unsigned long tareStartMs = 0;
 
+  bool estimatorInitialized = false;
+  int bootStableCount = 0;
+  int frozenCount = 0;
+  float prevAx = 0, prevAy = 0, prevAz = 0, prevGx = 0, prevGy = 0, prevGz = 0;
+  unsigned long fallStartMs = 0;
+  bool fallCutoff = false;
+
   for (;;) {
     vTaskDelayUntil(&lastWakeTime, periodTicks);
 
@@ -92,6 +99,7 @@ void TaskSensorAndLights(void* pvParameters) {
             xSemaphoreGive(gMutex);
           }
           estimator.reset();
+          estimatorInitialized = false;
           prevMicros = micros();
           gCalNotifyCode = 2;
           Serial.printf("[CAL] Bias guardado: X=%.2f Y=%.2f Z=%.2f\n", bx, by, bz);
@@ -106,7 +114,28 @@ void TaskSensorAndLights(void* pvParameters) {
     float estAngle = 0.0f;
     bool luxL = false, luxR = false;
 
+    // Detección de sensor congelado (50 lecturas idénticas seguidas = bus I2C colgado)
+    bool sensorHealthy = raw.valid;
     if (raw.valid) {
+      if (raw.ax == prevAx && raw.ay == prevAy && raw.az == prevAz &&
+          raw.gx == prevGx && raw.gy == prevGy && raw.gz == prevGz) {
+        if (++frozenCount >= 50) sensorHealthy = false;
+      } else {
+        frozenCount = 0;
+        prevAx = raw.ax; prevAy = raw.ay; prevAz = raw.az;
+        prevGx = raw.gx; prevGy = raw.gy; prevGz = raw.gz;
+      }
+    } else {
+      frozenCount = 0;
+    }
+
+    if (sensorHealthy) {
+      if (!estimatorInitialized) {
+        estimator.initFromAccel(raw.ay, raw.az);
+        estimatorInitialized = true;
+      }
+      if (bootStableCount < 30) bootStableCount++;
+
       estAngle = estimator.update(raw, localCfg, dt, isTurning, rawAngle);
 
       if (gRequestTareZero) {
@@ -148,8 +177,21 @@ void TaskSensorAndLights(void* pvParameters) {
         }
       }
 
-      bool speedValid = (millis() - gLastSpeedMs) < 3000;
-      relays.update(estAngle, localCfg, gPhoneSpeedKmh, speedValid, luxL, luxR);
+      // Corte por caída real sostenida (> 62° durante más de 1.5 s)
+      if (fabsf(estAngle) >= 62.0f) {
+        if (fallStartMs == 0) fallStartMs = millis();
+        else if (millis() - fallStartMs >= 1500) fallCutoff = true;
+      } else {
+        fallStartMs = 0;
+        if (fabsf(estAngle) < 45.0f) fallCutoff = false;
+      }
+
+      if (bootStableCount >= 30 && !fallCutoff) {
+        bool speedValid = (millis() - gLastSpeedMs) < 3000;
+        relays.update(estAngle, localCfg, gPhoneSpeedKmh, speedValid, luxL, luxR);
+      } else {
+        relays.forceOff(luxL, luxR);
+      }
     } else {
       relays.forceOff(luxL, luxR);
     }
@@ -162,7 +204,7 @@ void TaskSensorAndLights(void* pvParameters) {
       gTelemetry.lightLeftOn  = luxL;
       gTelemetry.lightRightOn = luxR;
       gTelemetry.isTurning    = isTurning;
-      gTelemetry.mpuOk        = raw.valid;
+      gTelemetry.mpuOk        = sensorHealthy;
       xSemaphoreGive(gMutex);
     }
   }

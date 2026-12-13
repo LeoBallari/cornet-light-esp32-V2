@@ -71,6 +71,20 @@
         inset 0 0 70px 14px rgba(16, 185, 129, 0.22),
         inset 0 0 20px 3px rgba(16, 185, 129, 0.40);
     }
+    .backlight-alert {
+      border: 2.5px solid rgba(244, 63, 94, 0.92);
+      background: radial-gradient(ellipse at center, rgba(2, 6, 23, 0.94) 48%, rgba(244, 63, 94, 0.30) 100%);
+      box-shadow:
+        inset 0 0 80px 18px rgba(244, 63, 94, 0.30),
+        inset 0 0 24px 4px rgba(244, 63, 94, 0.55);
+    }
+    .backlight-manual {
+      border: 2.5px solid rgba(251, 191, 36, 0.85);
+      background: radial-gradient(ellipse at center, rgba(2, 6, 23, 0.95) 50%, rgba(245, 158, 11, 0.24) 100%);
+      box-shadow:
+        inset 0 0 75px 16px rgba(251, 191, 36, 0.24),
+        inset 0 0 22px 3px rgba(251, 191, 36, 0.45);
+    }
     @media (max-width: 640px) {
       .phone-frame {
         aspect-ratio: auto;
@@ -229,13 +243,18 @@
 
               <circle cx="190" cy="175" r="155" fill="url(#gaugeGlow)" />
 
-              <!-- Outer Track & Danger Zones -->
+              <!-- Outer Track & Dynamic Color Zones (Recta / Luces / Límite) -->
               <path d="M 50 175 A 140 140 0 0 1 330 175" fill="none" stroke="#1e293b" stroke-width="11" stroke-linecap="round" />
-              <path d="M 50 175 A 140 140 0 0 1 91 76" fill="none" stroke="#f43f5e" stroke-width="11" stroke-linecap="round" opacity="0.22" />
-              <path d="M 289 76 A 140 140 0 0 1 330 175" fill="none" stroke="#f43f5e" stroke-width="11" stroke-linecap="round" opacity="0.22" />
+              <path id="straightZoneArc" d="" fill="none" stroke="#38bdf8" stroke-width="11" stroke-linecap="butt" opacity="0.26" />
+              <path id="lightsZoneLeft" d="" fill="none" stroke="#fbbf24" stroke-width="11" stroke-linecap="butt" opacity="0.26" />
+              <path id="lightsZoneRight" d="" fill="none" stroke="#fbbf24" stroke-width="11" stroke-linecap="butt" opacity="0.26" />
+              <path id="dangerArcLeft" d="M 50 175 A 140 140 0 0 1 91 76" fill="none" stroke="#f43f5e" stroke-width="11" stroke-linecap="round" opacity="0.26" />
+              <path id="dangerArcRight" d="M 289 76 A 140 140 0 0 1 330 175" fill="none" stroke="#f43f5e" stroke-width="11" stroke-linecap="round" opacity="0.26" />
 
-              <!-- Dynamic Active Lean Arc -->
-              <path id="hudActiveArc" d="" fill="none" stroke="#38bdf8" stroke-width="11" stroke-linecap="round" />
+              <!-- Dynamic Segmented Active Lean Arcs (Recta / Luces / Límite) -->
+              <path id="hudActiveStraight" d="" fill="none" stroke="#38bdf8" stroke-width="11" stroke-linecap="butt" />
+              <path id="hudActiveLights" d="" fill="none" stroke="#fbbf24" stroke-width="11" stroke-linecap="butt" />
+              <path id="hudActiveDanger" d="" fill="none" stroke="#f43f5e" stroke-width="11" stroke-linecap="butt" />
 
               <!-- Inner Reference Ring -->
               <path d="M 75 175 A 115 115 0 0 1 305 175" fill="none" stroke="#1e293b" stroke-width="1" stroke-dasharray="3 4" />
@@ -684,6 +703,8 @@
     let bleCmdChar = null;
     let bleLuxL = null;
     let bleLuxR = null;
+    let bleSyncedModel = false;
+    let bleMpuWarned = false;
     let manualBothLights = false;
 
     let phi1 = 0;
@@ -694,6 +715,7 @@
     let maxRight = 0;
     let auxLeftOn = false;
     let auxRightOn = false;
+    let lastAlertState = false;
 
     // Phone inclinometer state
     let phoneTiltDeg = 0;
@@ -859,8 +881,13 @@
       }
 
       const isOverLimit = Math.abs(ang) >= cfg.warnAngle;
+      if (isOverLimit !== lastAlertState) {
+        lastAlertState = isOverLimit;
+        applyBacklightTheme();
+      }
       el('limitBanner').classList.toggle('hidden', !isOverLimit);
-      const pointerColor = isOverLimit ? '#f43f5e' : (cfg.model === 1 ? '#38bdf8' : '#10b981');
+      const inLightZone = (Math.abs(ang) >= cfg.lightThresh) || auxLeftOn || auxRightOn;
+      const pointerColor = isOverLimit ? '#f43f5e' : (inLightZone ? '#fbbf24' : (cfg.model === 1 ? '#38bdf8' : '#10b981'));
       el('hudPointerLine').setAttribute('stroke', pointerColor);
       el('hudPointerTip').setAttribute('fill', pointerColor);
       el('hudAngleMain').className = isOverLimit
@@ -868,19 +895,42 @@
         : 'mono text-4xl sm:text-5xl font-extrabold tracking-tight text-white';
 
       const clamped = Math.max(-75, Math.min(75, ang));
-      if (Math.abs(clamped) < 0.8) {
-        el('hudActiveArc').setAttribute('d', '');
+      const absClamped = Math.abs(clamped);
+      const modelColor = (cfg.model === 1) ? '#38bdf8' : '#10b981';
+      if (absClamped < 0.8) {
+        el('hudActiveStraight').setAttribute('d', '');
+        el('hudActiveLights').setAttribute('d', '');
+        el('hudActiveDanger').setAttribute('d', '');
       } else {
         const r = 140, cx = 190, cy = 175;
-        const startRad = -Math.PI / 2;
-        const endRad = startRad + (clamped * Math.PI / 180);
-        const x1 = cx + r * Math.cos(startRad);
-        const y1 = cy + r * Math.sin(startRad);
-        const x2 = cx + r * Math.cos(endRad);
-        const y2 = cy + r * Math.sin(endRad);
+        const sgn = clamped > 0 ? 1 : -1;
         const sweep = clamped > 0 ? 1 : 0;
-        el('hudActiveArc').setAttribute('d', `M ${x1.toFixed(1)} ${y1.toFixed(1)} A ${r} ${r} 0 0 ${sweep} ${x2.toFixed(1)} ${y2.toFixed(1)}`);
-        el('hudActiveArc').setAttribute('stroke', pointerColor);
+        const warn = Math.max(15, Math.min(75, Number(cfg.warnAngle) || 45));
+        const lTh = Math.max(2, Math.min(warn - 1, Number(cfg.lightThresh) || 10));
+        const segPath = (degA, degB) => {
+          const rad1 = (-90 + sgn * degA) * Math.PI / 180;
+          const rad2 = (-90 + sgn * degB) * Math.PI / 180;
+          const x1 = cx + r * Math.cos(rad1), y1 = cy + r * Math.sin(rad1);
+          const x2 = cx + r * Math.cos(rad2), y2 = cy + r * Math.sin(rad2);
+          return `M ${x1.toFixed(1)} ${y1.toFixed(1)} A ${r} ${r} 0 0 ${sweep} ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+        };
+
+        const end1 = Math.min(absClamped, lTh);
+        el('hudActiveStraight').setAttribute('stroke', modelColor);
+        el('hudActiveStraight').setAttribute('d', segPath(0, end1));
+
+        if (absClamped > lTh) {
+          const end2 = Math.min(absClamped, warn);
+          el('hudActiveLights').setAttribute('d', segPath(lTh, end2));
+        } else {
+          el('hudActiveLights').setAttribute('d', '');
+        }
+
+        if (absClamped > warn) {
+          el('hudActiveDanger').setAttribute('d', segPath(warn, absClamped));
+        } else {
+          el('hudActiveDanger').setAttribute('d', '');
+        }
       }
 
       // Auxiliary lights: BLE ESP32 real state, Manual Override, or Auto Cornering with Hysteresis
@@ -976,23 +1026,39 @@
       });
     }
 
+    function applyBacklightTheme() {
+      if (lastAlertState) {
+        el('hudScreenFrame').className = 'flex-1 rounded-[1.35rem] backlight-alert flex flex-col overflow-hidden relative transition-all duration-150';
+        el('hudHeaderBar').className = 'h-12 px-3.5 bg-slate-900/90 border-b border-rose-500/65 flex items-center justify-between gap-2 shrink-0 transition-colors duration-150';
+        el('hudCenterCard').className = 'col-span-6 bg-gradient-to-b from-slate-900/75 to-slate-950/90 border border-rose-500/65 rounded-2xl px-2.5 pt-1.5 pb-2 flex flex-col justify-between relative overflow-hidden min-h-0 transition-colors duration-150';
+      } else if (manualBothLights) {
+        el('hudScreenFrame').className = 'flex-1 rounded-[1.35rem] backlight-manual flex flex-col overflow-hidden relative transition-all duration-200';
+        el('hudHeaderBar').className = 'h-12 px-3.5 bg-slate-900/90 border-b border-amber-400/55 flex items-center justify-between gap-2 shrink-0 transition-colors duration-200';
+        el('hudCenterCard').className = 'col-span-6 bg-gradient-to-b from-slate-900/75 to-slate-950/90 border border-amber-400/55 rounded-2xl px-2.5 pt-1.5 pb-2 flex flex-col justify-between relative overflow-hidden min-h-0 transition-colors duration-200';
+      } else if (cfg.model === 1) {
+        el('hudScreenFrame').className = 'flex-1 rounded-[1.35rem] backlight-m1 flex flex-col overflow-hidden relative transition-all duration-300';
+        el('hudHeaderBar').className = 'h-12 px-3.5 bg-slate-900/90 border-b border-sky-400/45 flex items-center justify-between gap-2 shrink-0 transition-colors duration-300';
+        el('hudCenterCard').className = 'col-span-6 bg-gradient-to-b from-slate-900/75 to-slate-950/90 border border-sky-400/45 rounded-2xl px-2.5 pt-1.5 pb-2 flex flex-col justify-between relative overflow-hidden min-h-0 transition-colors duration-300';
+      } else {
+        el('hudScreenFrame').className = 'flex-1 rounded-[1.35rem] backlight-m2 flex flex-col overflow-hidden relative transition-all duration-300';
+        el('hudHeaderBar').className = 'h-12 px-3.5 bg-slate-900/90 border-b border-emerald-400/45 flex items-center justify-between gap-2 shrink-0 transition-colors duration-300';
+        el('hudCenterCard').className = 'col-span-6 bg-gradient-to-b from-slate-900/75 to-slate-950/90 border border-emerald-400/45 rounded-2xl px-2.5 pt-1.5 pb-2 flex flex-col justify-between relative overflow-hidden min-h-0 transition-colors duration-300';
+      }
+    }
+
     function syncHudBadges() {
       if (cfg.model === 1) {
         el('btnHudMod1').className = 'mono text-[10px] font-bold px-2 py-0.5 rounded-md transition bg-sky-500/20 text-sky-300 border border-sky-500/40';
         el('btnHudMod2').className = 'mono text-[10px] font-bold px-2 py-0.5 rounded-md transition text-slate-400 hover:text-slate-200 border border-transparent';
-        el('hudScreenFrame').className = 'flex-1 rounded-[1.35rem] backlight-m1 flex flex-col overflow-hidden relative transition-all duration-300';
-        el('hudHeaderBar').className = 'h-12 px-3.5 bg-slate-900/90 border-b border-sky-400/45 flex items-center justify-between gap-2 shrink-0 transition-colors duration-300';
-        el('hudCenterCard').className = 'col-span-6 bg-gradient-to-b from-slate-900/75 to-slate-950/90 border border-sky-400/45 rounded-2xl px-2.5 pt-1.5 pb-2 flex flex-col justify-between relative overflow-hidden min-h-0 transition-colors duration-300';
         if (liveChart) liveChart.data.datasets[0].borderColor = '#38bdf8';
       } else {
         el('btnHudMod2').className = 'mono text-[10px] font-bold px-2 py-0.5 rounded-md transition bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
         el('btnHudMod1').className = 'mono text-[10px] font-bold px-2 py-0.5 rounded-md transition text-slate-400 hover:text-slate-200 border border-transparent';
-        el('hudScreenFrame').className = 'flex-1 rounded-[1.35rem] backlight-m2 flex flex-col overflow-hidden relative transition-all duration-300';
-        el('hudHeaderBar').className = 'h-12 px-3.5 bg-slate-900/90 border-b border-emerald-400/45 flex items-center justify-between gap-2 shrink-0 transition-colors duration-300';
-        el('hudCenterCard').className = 'col-span-6 bg-gradient-to-b from-slate-900/75 to-slate-950/90 border border-emerald-400/45 rounded-2xl px-2.5 pt-1.5 pb-2 flex flex-col justify-between relative overflow-hidden min-h-0 transition-colors duration-300';
         if (liveChart) liveChart.data.datasets[0].borderColor = '#10b981';
       }
+      applyBacklightTheme();
 
+      buildGaugeTicks();
       el('hudQuickThresh').textContent = `${cfg.lightThresh}°`;
       el('hudOffsetTag').textContent = fmtNeutral(cfg.calOffset);
 
@@ -1250,6 +1316,8 @@
           optionalServices: [BLE_SERVICE_UUID]
         });
 
+        bleSyncedModel = false;
+        bleMpuWarned = false;
         bleDevice.addEventListener('gattserverdisconnected', () => {
           bleTelChar = null;
           bleCmdChar = null;
@@ -1280,13 +1348,35 @@
             }
             if (typeof d.luxL !== 'undefined') bleLuxL = Boolean(d.luxL);
             if (typeof d.luxR !== 'undefined') bleLuxR = Boolean(d.luxR);
-            if (typeof d.thresh === 'number') {
+            if (!bleSyncedModel && typeof d.model === 'number' && (d.model === 1 || d.model === 2)) {
+              bleSyncedModel = true;
+              if (cfg.model !== d.model) {
+                cfg.model = d.model;
+                draftCfg.model = d.model;
+                saveCfgToStorage();
+                syncHudBadges();
+                syncDraftToSettingsUI();
+              }
+            }
+            if (typeof d.mpu !== 'undefined') {
+              if (d.mpu === 0 && !bleMpuWarned) {
+                bleMpuWarned = true;
+                showToast('⚠ Sensor MPU6050 desconectado o congelado');
+              } else if (d.mpu === 1) {
+                bleMpuWarned = false;
+              }
+            }
+            if (typeof d.thresh === 'number' && d.thresh !== cfg.lightThresh) {
               cfg.lightThresh = d.thresh;
-              el('hudQuickThresh').textContent = `${cfg.lightThresh}°`;
+              saveCfgToStorage();
+              syncHudBadges();
             }
             if (typeof d.manual !== 'undefined') {
-              manualBothLights = Boolean(d.manual);
-              syncHudBadges();
+              const nextManual = Boolean(d.manual);
+              if (nextManual !== manualBothLights) {
+                manualBothLights = nextManual;
+                syncHudBadges();
+              }
             }
             if (typeof d.angle === 'number') {
               const turning = (typeof d.turn !== 'undefined') ? Boolean(d.turn) : (Math.abs(d.angle) > 5);
@@ -1526,8 +1616,30 @@
     });
 
     function buildGaugeTicks() {
+      const warn = Math.max(15, Math.min(75, Number(cfg.warnAngle) || 45));
+      const lTh = Math.max(2, Math.min(warn - 1, Number(cfg.lightThresh) || 10));
+      const cx = 190, cy = 175, rTrack = 140;
+      const pt = (degFromTop) => {
+        const rad = (-90 + degFromTop) * Math.PI / 180;
+        return [cx + rTrack * Math.cos(rad), cy + rTrack * Math.sin(rad)];
+      };
+      const [slx, sly] = pt(-lTh);
+      const [srx, sry] = pt(lTh);
+      const [wlx, wly] = pt(-warn);
+      const [wrx, wry] = pt(warn);
+
+      const straightColor = (cfg.model === 1) ? '#38bdf8' : '#10b981';
+      if (el('straightZoneArc')) {
+        el('straightZoneArc').setAttribute('stroke', straightColor);
+        el('straightZoneArc').setAttribute('d', `M ${slx.toFixed(1)} ${sly.toFixed(1)} A 140 140 0 0 1 ${srx.toFixed(1)} ${sry.toFixed(1)}`);
+      }
+      if (el('lightsZoneLeft')) el('lightsZoneLeft').setAttribute('d', `M ${wlx.toFixed(1)} ${wly.toFixed(1)} A 140 140 0 0 1 ${slx.toFixed(1)} ${sly.toFixed(1)}`);
+      if (el('lightsZoneRight')) el('lightsZoneRight').setAttribute('d', `M ${srx.toFixed(1)} ${sry.toFixed(1)} A 140 140 0 0 1 ${wrx.toFixed(1)} ${wry.toFixed(1)}`);
+      if (el('dangerArcLeft')) el('dangerArcLeft').setAttribute('d', `M 50 175 A 140 140 0 0 1 ${wlx.toFixed(1)} ${wly.toFixed(1)}`);
+      if (el('dangerArcRight')) el('dangerArcRight').setAttribute('d', `M ${wrx.toFixed(1)} ${wry.toFixed(1)} A 140 140 0 0 1 330 175`);
+
       const g = el('gaugeTicks');
-      const cx = 190, cy = 175, rOuter = 132, rMajor = 122, rMinor = 127;
+      const rOuter = 132, rMajor = 122, rMinor = 127;
       let html = '';
       for (let deg = -75; deg <= 75; deg += 5) {
         const rad = (-90 + deg) * Math.PI / 180;
@@ -1537,7 +1649,7 @@
         const y1 = cy + rIn * Math.sin(rad);
         const x2 = cx + rOuter * Math.cos(rad);
         const y2 = cy + rOuter * Math.sin(rad);
-        const color = Math.abs(deg) >= 45 ? '#f43f5e' : (isMajor ? '#64748b' : '#334155');
+        const color = Math.abs(deg) >= warn ? '#f43f5e' : (isMajor ? '#64748b' : '#334155');
         const sw = isMajor ? '1.8' : '1';
         html += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${color}" stroke-width="${sw}" />`;
       }

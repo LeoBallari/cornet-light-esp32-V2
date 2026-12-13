@@ -12,6 +12,14 @@ void LeanEstimator::reset() {
   gzFast = 0.0f;
   gyLpf1 = 0.0f; gyF = 0.0f;
   gzLpf1 = 0.0f; gzF = 0.0f;
+  rejectedKinCount = 0;
+}
+
+void LeanEstimator::initFromAccel(float ay, float az) {
+  float phi0 = atan2f(ay, az) * RAD2DEG;
+  if (!isfinite(phi0)) phi0 = 0.0f;
+  phi1 = phi0;
+  xPhi = phi0;
 }
 
 void LeanEstimator::ekfUpdate(float zMeas, float R, bool gateInnov) {
@@ -24,8 +32,14 @@ void LeanEstimator::ekfUpdate(float zMeas, float R, bool gateInnov) {
 
   // Rechazo de innovaciones (outliers por baches o frenadas bruscas)
   if (gateInnov && (yInnov * yInnov > 25.0f * S)) {
+    rejectedKinCount++;
+    if (rejectedKinCount > 150) {
+      P00 = 1.0f;
+      rejectedKinCount = 0;
+    }
     return;
   }
+  if (gateInnov) rejectedKinCount = 0;
 
   float K0 = P00 / S;
   float K1 = P10 / S;
@@ -39,6 +53,15 @@ void LeanEstimator::ekfUpdate(float zMeas, float R, bool gateInnov) {
   P01 -= K0 * P01_t;
   P10 -= K1 * P00_t;
   P11 -= K1 * P01_t;
+
+  // Saneamiento numérico: simetrizar P y acotar varianzas
+  float pSym = 0.5f * (P01 + P10);
+  P01 = pSym;
+  P10 = pSym;
+  if (!isfinite(P00) || P00 < 1e-4f) P00 = 1e-4f;
+  else if (P00 > 25.0f) P00 = 25.0f;
+  if (!isfinite(P11) || P11 < 1e-6f) P11 = 1e-6f;
+  else if (P11 > 2.0f) P11 = 2.0f;
 }
 
 float LeanEstimator::update(const ImuRawData& imu, const SystemConfig& cfg, float dt, bool& outIsTurning, float& outRawAngle) {
@@ -67,9 +90,11 @@ float LeanEstimator::update(const ImuRawData& imu, const SystemConfig& cfg, floa
   // MODELO 1: Filtro Complementario Adaptativo + bloqueo por aceleración longitudinal
   // ---------------------------------------------------
   bool turning1 = (fabsf(gzFast) > cfg.m1Yaw);
+  bool isTransientRoll = (fabsf(imu.gx) > 35.0f);
   bool holdAcc1 = (fabsf(aYZ - 1.0f) > cfg.accThresh)
                || (fabsf(totalG - 1.0f) > cfg.accThresh)
-               || (fabsf(imu.ax) > 0.25f);
+               || (fabsf(imu.ax) > 0.25f)
+               || isTransientRoll;
   float alphaEff = (turning1 || holdAcc1) ? 1.0f : cfg.alpha;
   phi1 = alphaEff * (phi1 + imu.gx * dt) + (1.0f - alphaEff) * phiAccDeg;
 
@@ -85,13 +110,15 @@ float LeanEstimator::update(const ImuRawData& imu, const SystemConfig& cfg, floa
   P10 -= dt * P11;
   P11 += qBias * dt;
 
-  // 1) Actualización continua del acelerómetro (se apaga con guiñada, G lateral o aceleración fuerte |ax|)
-  float yw = fabsf(gzFast);
-  float Racc = cfg.rStraight
-             + powf(4.0f * yw, 2.0f) * (1.0f + 100.0f * powf(yw, 4.0f))
-             + powf(30.0f * (aYZ - 1.0f), 2.0f)
-             + powf(25.0f * longAccExcess, 2.0f);
-  ekfUpdate(phiAccDeg, Racc, false);
+  // 1) Actualización continua del acelerómetro (se omite en transitorio rápido de inclinación)
+  if (!isTransientRoll) {
+    float yw = fabsf(gzFast);
+    float Racc = cfg.rStraight
+               + powf(4.0f * yw, 2.0f) * (1.0f + 100.0f * powf(yw, 4.0f))
+               + powf(30.0f * (aYZ - 1.0f), 2.0f)
+               + powf(25.0f * longAccExcess, 2.0f);
+    ekfUpdate(phiAccDeg, Racc, false);
+  }
 
   // 2) Actualización cinemática en curva con gyF/gzF filtrados y escala cfg.rTurn conectada
   float w = hypotf(gyF, gzF);

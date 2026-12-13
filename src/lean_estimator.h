@@ -7,6 +7,7 @@
 class LeanEstimator {
 public:
   void reset();
+  void initFromAccel(float ay, float az);
   float update(const ImuRawData& imu, const SystemConfig& cfg, float dt, bool& outIsTurning, float& outRawAngle);
 
 private:
@@ -23,6 +24,7 @@ private:
   float gyLpf1 = 0.0f, gyF = 0.0f; // LPF ~0.7 Hz (2 etapas)
   float gzLpf1 = 0.0f, gzF = 0.0f; // LPF ~0.7 Hz (2 etapas)
 
+  int rejectedKinCount = 0;
   void ekfUpdate(float zMeas, float R, bool gateInnov);
 };
 
