@@ -49,31 +49,32 @@ float LeanEstimator::update(const ImuRawData& imu, const SystemConfig& cfg, floa
     reset();
   }
 
-  // Usar hypotf(ay, az) para que la frenada (ax) no invalide la compuerta de roll
   float aYZ = hypotf(imu.ay, imu.az);
+  float totalG = sqrtf(imu.ax * imu.ax + imu.ay * imu.ay + imu.az * imu.az);
   float phiAccDeg = atan2f(imu.ay, imu.az) * RAD2DEG;
+  float longAccExcess = fmaxf(0.0f, fabsf(imu.ax) - 0.25f);
 
   // LPF ~5 Hz sobre gz para detección rápida de guiñada
   float alphaFast = dt / ((1.0f / (2.0f * 3.14159f * 5.0f)) + dt);
   gzFast += alphaFast * (imu.gz - gzFast);
 
-  // LPF ~0.7 Hz en 2 etapas sobre gy y gz antes del cociente cinemático
-  float alphaSlow = dt / ((1.0f / (2.0f * 3.14159f * 0.7f)) + dt);
-  gyLpf1 += alphaSlow * (imu.gy - gyLpf1);
-  gyF    += alphaSlow * (gyLpf1 - gyF);
-
-  gzLpf1 += alphaSlow * (imu.gz - gzLpf1);
-  gzF    += alphaSlow * (gzLpf1 - gzF);
+  // LPF ~2.0 Hz (1 etapa) sobre gy y gz para respuesta ágil en chicanas
+  float alphaKin = dt / ((1.0f / (2.0f * 3.14159f * 2.0f)) + dt);
+  gyF += alphaKin * (imu.gy - gyF);
+  gzF += alphaKin * (imu.gz - gzF);
 
   // ---------------------------------------------------
-  // MODELO 1: Filtro Complementario Adaptativo (mejorado con hypot(ay,az))
+  // MODELO 1: Filtro Complementario Adaptativo + bloqueo por aceleración longitudinal
   // ---------------------------------------------------
-  bool turning1 = (fabsf(aYZ - 1.0f) > cfg.accThresh) || (fabsf(gzFast) > cfg.m1Yaw);
-  float alphaEff = turning1 ? 1.0f : cfg.alpha;
+  bool turning1 = (fabsf(gzFast) > cfg.m1Yaw);
+  bool holdAcc1 = (fabsf(aYZ - 1.0f) > cfg.accThresh)
+               || (fabsf(totalG - 1.0f) > cfg.accThresh)
+               || (fabsf(imu.ax) > 0.25f);
+  float alphaEff = (turning1 || holdAcc1) ? 1.0f : cfg.alpha;
   phi1 = alphaEff * (phi1 + imu.gx * dt) + (1.0f - alphaEff) * phiAccDeg;
 
   // ---------------------------------------------------
-  // MODELO 2: EKF + Compuerta Continua + Cinemática 3D Filtrada
+  // MODELO 2: EKF + Compuerta Continua (incluye |ax|) + Cinemática 3D (con rTurn)
   // ---------------------------------------------------
   float rate = imu.gx - xBias;
   xPhi += rate * dt;
@@ -84,20 +85,22 @@ float LeanEstimator::update(const ImuRawData& imu, const SystemConfig& cfg, floa
   P10 -= dt * P11;
   P11 += qBias * dt;
 
-  // 1) Actualización continua del acelerómetro (se apaga suavemente cuando hay guiñada o fuerza centrífuga)
+  // 1) Actualización continua del acelerómetro (se apaga con guiñada, G lateral o aceleración fuerte |ax|)
   float yw = fabsf(gzFast);
   float Racc = cfg.rStraight
              + powf(4.0f * yw, 2.0f) * (1.0f + 100.0f * powf(yw, 4.0f))
-             + powf(30.0f * (aYZ - 1.0f), 2.0f);
+             + powf(30.0f * (aYZ - 1.0f), 2.0f)
+             + powf(25.0f * longAccExcess, 2.0f);
   ekfUpdate(phiAccDeg, Racc, false);
 
-  // 2) Actualización cinemática en curva con gyF/gzF filtrados y varianza R ∝ 1/ω²
+  // 2) Actualización cinemática en curva con gyF/gzF filtrados y escala cfg.rTurn conectada
   float w = hypotf(gyF, gzF);
   bool turning2 = (w >= cfg.m2Yaw);
   if (w >= 0.8f && fabsf(gzF) >= 0.3f) {
     float signGz = (gzF >= 0.0f) ? 1.0f : -1.0f;
     float phiKin = atan2f(gyF * signGz, fabsf(gzF)) * RAD2DEG;
-    float Rk = powf(RAD2DEG * 1.0f / fmaxf(w, 0.5f), 2.0f) + powf(0.32f * imu.gx, 2.0f);
+    float rTurnScale = fmaxf(0.01f, cfg.rTurn) / 0.08f;
+    float Rk = (powf(RAD2DEG * 1.0f / fmaxf(w, 0.5f), 2.0f) + powf(0.32f * imu.gx, 2.0f)) * rTurnScale;
     ekfUpdate(phiKin, Rk, true);
   }
 

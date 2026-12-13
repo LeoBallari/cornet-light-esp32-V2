@@ -18,8 +18,8 @@ bool Mpu6050Driver::begin(int sdaPin, int sclPin) {
   if (!writeRegister(0x6B, 0x00)) return false;
   delay(10);
 
-  // DLPF_CFG = 4 -> Ancho de banda ~21 Hz (cumple Nyquist para muestreo a 100 Hz)
-  writeRegister(0x1A, 0x04);
+  // DLPF_CFG = 5 -> Ancho de banda ~10 Hz (recorta vibración de motor antes del filtro)
+  writeRegister(0x1A, 0x05);
 
   // Giroscopio ±500 °/s (GYRO_CONFIG = 0x1B -> 0x08, escala 65.5 LSB/(°/s))
   writeRegister(0x1B, 0x08);

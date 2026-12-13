@@ -36,7 +36,7 @@ void TaskSensorAndLights(void* pvParameters) {
 
   relays.begin();
   bool mpuOk = imu.begin(PIN_I2C_SDA, PIN_I2C_SCL);
-  Serial.println(mpuOk ? "[MPU6050] Inicializado OK (DLPF 21Hz) en Core 1." : "[MPU6050] Error I2C (0x68).");
+  Serial.println(mpuOk ? "[MPU6050] Inicializado OK (DLPF 10Hz) en Core 1." : "[MPU6050] Error I2C (0x68).");
 
   SystemConfig localCfg;
   if (xSemaphoreTake(gMutex, portMAX_DELAY) == pdTRUE) {
@@ -47,6 +47,11 @@ void TaskSensorAndLights(void* pvParameters) {
   TickType_t lastWakeTime = xTaskGetTickCount();
   const TickType_t periodTicks = pdMS_TO_TICKS(10); // 100 Hz
   unsigned long prevMicros = micros();
+
+  bool tareActive = false;
+  double tareSum = 0.0;
+  int tareCount = 0;
+  unsigned long tareStartMs = 0;
 
   for (;;) {
     vTaskDelayUntil(&lastWakeTime, periodTicks);
@@ -77,7 +82,7 @@ void TaskSensorAndLights(void* pvParameters) {
         Serial.println("[CAL] Rechazada: la moto está en movimiento.");
       } else {
         float bx = 0, by = 0, bz = 0;
-        if (imu.calibrateGyroBias(bx, by, bz, 250)) {
+        if (imu.calibrateGyroBias(bx, by, bz, 1500)) {
           if (xSemaphoreTake(gMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
             gConfig.gyroBiasX = bx;
             gConfig.gyroBiasY = by;
@@ -107,18 +112,39 @@ void TaskSensorAndLights(void* pvParameters) {
       if (gRequestTareZero) {
         gRequestTareZero = false;
         if (!isStationary) {
+          tareActive = false;
           gCalNotifyCode = -1;
           Serial.println("[CAL] Tare rechazado: la moto está en movimiento.");
         } else {
-          if (xSemaphoreTake(gMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
-            gConfig.calOffset = rawAngle;
-            localCfg = gConfig;
-            gConfigDirty = true;
-            xSemaphoreGive(gMutex);
+          tareActive = true;
+          tareSum = 0.0;
+          tareCount = 0;
+          tareStartMs = millis();
+          Serial.println("[CAL] Promediando 0° durante 3 segundos...");
+        }
+      }
+
+      if (tareActive) {
+        if (!isStationary) {
+          tareActive = false;
+          gCalNotifyCode = -1;
+          Serial.println("[CAL] Tare cancelado: la moto se movió.");
+        } else {
+          tareSum += rawAngle;
+          tareCount++;
+          if ((millis() - tareStartMs) >= 3000 && tareCount > 0) {
+            float avgOffset = (float)(tareSum / tareCount);
+            if (xSemaphoreTake(gMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
+              gConfig.calOffset = avgOffset;
+              localCfg = gConfig;
+              gConfigDirty = true;
+              xSemaphoreGive(gMutex);
+            }
+            estAngle = 0.0f;
+            tareActive = false;
+            gCalNotifyCode = 1;
+            Serial.printf("[CAL] Tarado a 0° promediado (%d muestras, Offset=%.2f°)\n", tareCount, localCfg.calOffset);
           }
-          estAngle = 0.0f;
-          gCalNotifyCode = 1;
-          Serial.printf("[CAL] Tarado a 0° (Offset=%.2f°)\n", localCfg.calOffset);
         }
       }
 
