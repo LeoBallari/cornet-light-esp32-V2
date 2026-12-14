@@ -231,7 +231,8 @@ void TaskSensorAndLights(void* pvParameters) {
       }
       if (bootStableCount < 30) bootStableCount++;
 
-      estAngle = estimator.update(raw, localCfg, dt, isTurning, rawAngle);
+      bool speedValid = (gLastSpeedMs > 0) && ((millis() - gLastSpeedMs) < 3000);
+      estAngle = estimator.update(raw, localCfg, dt, isTurning, rawAngle, gPhoneSpeedKmh, speedValid);
 
       if (gRequestTareZero) {
         gRequestTareZero = false;
@@ -282,7 +283,6 @@ void TaskSensorAndLights(void* pvParameters) {
       }
 
       if (bootStableCount >= 30 && !fallCutoff) {
-        bool speedValid = (millis() - gLastSpeedMs) < 3000;
         relays.update(estAngle, localCfg, gPhoneSpeedKmh, speedValid, luxL, luxR);
       } else {
         relays.forceOff(luxL, luxR);
@@ -311,6 +311,9 @@ void TaskSensorAndLights(void* pvParameters) {
       gTelemetry.tempCompActive = tempCompActive;
       gTelemetry.fallCutoff     = fallCutoff;
       gTelemetry.tempTableCount = tempTableCount;
+      bool gpsOkNow = (gLastSpeedMs > 0) && ((millis() - gLastSpeedMs) < 3000);
+      gTelemetry.gpsActive      = gpsOkNow;
+      gTelemetry.gpsKmh         = gpsOkNow ? gPhoneSpeedKmh : 0.0f;
       gTelemetry.mpuOk          = sensorHealthy;
       xSemaphoreGive(gMutex);
     }

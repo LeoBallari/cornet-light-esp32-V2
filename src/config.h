@@ -98,6 +98,8 @@ struct TelemetryData {
   bool tempCompActive = false;
   bool fallCutoff = false;
   int  tempTableCount = 0;
+  bool gpsActive = false;
+  float gpsKmh = 0.0f;
   bool mpuOk = false;
 };
 

@@ -64,7 +64,7 @@ void LeanEstimator::ekfUpdate(float zMeas, float R, bool gateInnov) {
   else if (P11 > 2.0f) P11 = 2.0f;
 }
 
-float LeanEstimator::update(const ImuRawData& imu, const SystemConfig& cfg, float dt, bool& outIsTurning, float& outRawAngle) {
+float LeanEstimator::update(const ImuRawData& imu, const SystemConfig& cfg, float dt, bool& outIsTurning, float& outRawAngle, float speedKmh, bool speedValid) {
   if (dt <= 0.0f || dt > 0.1f) dt = 0.01f;
 
   // Guardia NaN/Inf
@@ -129,6 +129,15 @@ float LeanEstimator::update(const ImuRawData& imu, const SystemConfig& cfg, floa
     float rTurnScale = fmaxf(0.01f, cfg.rTurn) / 0.08f;
     float Rk = (powf(RAD2DEG * 1.0f / fmaxf(w, 0.5f), 2.0f) + powf(0.32f * imu.gx, 2.0f)) * rTurnScale;
     ekfUpdate(phiKin, Rk, true);
+  }
+
+  // 3) Actualización complementaria opcional por velocidad GPS (curvas sostenidas >= 15 km/h)
+  if (speedValid && speedKmh >= 15.0f && fabsf(gzF) >= 1.5f && fabsf(imu.ax) < 0.25f) {
+    float vMs = speedKmh / 3.6f;
+    float wzRad = gzF / RAD2DEG;
+    float phiSpeed = atan2f(vMs * wzRad, 9.80665f) * RAD2DEG;
+    float Rv = 16.0f * (1.0f + 4.0f * fabsf(imu.ax));
+    ekfUpdate(phiSpeed, Rv, true);
   }
 
   outIsTurning = (cfg.model == 1) ? turning1 : turning2;

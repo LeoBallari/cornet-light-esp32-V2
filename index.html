@@ -161,6 +161,10 @@
               MOD 2
             </button>
           </div>
+          <button id="btnGpsPill" type="button" title="Enviar velocidad GPS del teléfono al ESP32" class="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-slate-800/80 border border-slate-700 hover:bg-slate-700 transition shrink-0">
+            <span id="gpsDot" class="w-2 h-2 rounded-full bg-slate-500 shrink-0"></span>
+            <span id="gpsLabel" class="mono text-[10px] font-bold tracking-wide text-slate-400">GPS: OFF</span>
+          </button>
         </div>
 
         <div class="flex items-center gap-1.5 shrink-0">
@@ -652,6 +656,7 @@
                   <span id="diagMpuBadge" class="px-2 py-0.5 rounded bg-slate-800 text-slate-300 mono">MPU: OK</span>
                   <span id="diagFallBadge" class="px-2 py-0.5 rounded bg-slate-800 text-slate-300 mono">Caída: Normal</span>
                   <span id="diagSrcBadge" class="px-2 py-0.5 rounded bg-slate-800 text-slate-400 mono">Fuente: Simulador</span>
+                  <span id="diagGpsBadge" class="px-2 py-0.5 rounded bg-slate-800 text-slate-400 mono">GPS: OFF</span>
                 </div>
                 <div class="flex flex-wrap gap-2 pt-1">
                   <button id="btnDiagCalGyro" type="button" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 transition">
@@ -777,7 +782,8 @@
       lightThresh: 10,
       lightHyst: 2.0,
       warnAngle: 45,
-      scenario: 'chicane'
+      scenario: 'chicane',
+      gpsEnabled: false
     };
 
     let cfg = { ...defaultCfg };
@@ -818,6 +824,12 @@
     let bleTelChar = null;
     let bleCmdChar = null;
     let bleCfgCharGlobal = null;
+    let gpsWatchId = null;
+    let gpsKeepaliveTimer = null;
+    let phoneGpsKmh = null;
+    let lastGpsSendMs = 0;
+    let espGpsActive = false;
+    let espGpsKmh = 0;
     let clearTableConfirmTimer = null;
     let diagState = {
       ax: 0, ay: 0, az: 1,
@@ -1280,6 +1292,8 @@
         bleSyncedModel = true;
         saveCfgToStorage();
         syncHudBadges();
+      updateGpsUI();
+      if (cfg.gpsEnabled) startPhoneGps(true);
         syncDraftToSettingsUI();
         renderDiagnostics();
       } catch (e) {}
@@ -1312,6 +1326,17 @@
         : 'px-2 py-0.5 rounded bg-slate-800 text-slate-300 mono';
 
       el('diagSrcBadge').textContent = isEspMode ? (bleTelChar ? 'Fuente: ESP32 BLE' : 'Fuente: ESP32 (Desc.)') : 'Fuente: Simulador';
+      const gBadge = el('diagGpsBadge');
+      if (isEspMode && espGpsActive) {
+        gBadge.textContent = `GPS ESP32: ${espGpsKmh.toFixed(1)} km/h`;
+        gBadge.className = 'px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 mono';
+      } else if (gpsWatchId !== null) {
+        gBadge.textContent = phoneGpsKmh !== null ? `GPS Móvil: ${phoneGpsKmh.toFixed(1)} km/h` : 'GPS: Buscando señal';
+        gBadge.className = 'px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 mono';
+      } else {
+        gBadge.textContent = 'GPS: OFF (Modo 6 ejes)';
+        gBadge.className = 'px-2 py-0.5 rounded bg-slate-800 text-slate-400 mono';
+      }
 
       el('diagAx').textContent = Number(diagState.ax).toFixed(2);
       el('diagAy').textContent = Number(diagState.ay).toFixed(2);
@@ -1367,6 +1392,101 @@
         }
       }
       el('diagTempGrid').innerHTML = gridHtml;
+    }
+
+    function updateGpsUI() {
+      const pill = el('btnGpsPill');
+      const dot = el('gpsDot');
+      const lbl = el('gpsLabel');
+      if (!pill || !dot || !lbl) return;
+
+      if (gpsWatchId === null) {
+        pill.className = 'flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-slate-800/80 border border-slate-700 hover:bg-slate-700 transition shrink-0';
+        dot.className = 'w-2 h-2 rounded-full bg-slate-500 shrink-0';
+        lbl.className = 'mono text-[10px] font-bold tracking-wide text-slate-400';
+        lbl.textContent = 'GPS: OFF';
+        return;
+      }
+
+      const confirmed = isEspMode && bleTelChar && espGpsActive;
+      const kmh = confirmed ? espGpsKmh : phoneGpsKmh;
+      if (kmh !== null && Number.isFinite(kmh)) {
+        pill.className = confirmed
+          ? 'flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 hover:bg-emerald-500/25 transition shrink-0'
+          : 'flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/40 hover:bg-sky-500/25 transition shrink-0';
+        dot.className = confirmed
+          ? 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0'
+          : 'w-2 h-2 rounded-full bg-sky-400 shrink-0';
+        lbl.className = confirmed
+          ? 'mono text-[10px] font-bold tracking-wide text-emerald-300'
+          : 'mono text-[10px] font-bold tracking-wide text-sky-300';
+        lbl.textContent = `GPS: ${Math.round(kmh)} km/h`;
+      } else {
+        pill.className = 'flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/40 hover:bg-amber-500/25 transition shrink-0';
+        dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0';
+        lbl.className = 'mono text-[10px] font-bold tracking-wide text-amber-300';
+        lbl.textContent = 'GPS: BUSCANDO';
+      }
+    }
+
+    function pushGpsSpeedToEsp(force = false) {
+      if (!isEspMode || !bleCmdChar || phoneGpsKmh === null) return;
+      const now = Date.now();
+      if (!force && (now - lastGpsSendMs < 400)) return;
+      lastGpsSendMs = now;
+      sendWsCmd({ cmd: 'setSpeed', kmh: Number(phoneGpsKmh.toFixed(1)) });
+    }
+
+    function startPhoneGps(silent = false) {
+      if (!('geolocation' in navigator)) {
+        if (!silent) showToast('GPS no soportado en este navegador');
+        cfg.gpsEnabled = false;
+        saveCfgToStorage();
+        updateGpsUI();
+        return;
+      }
+      if (gpsWatchId !== null) return;
+      phoneGpsKmh = null;
+      gpsWatchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          const rawSpd = pos.coords && typeof pos.coords.speed === 'number' && !Number.isNaN(pos.coords.speed)
+            ? pos.coords.speed
+            : 0;
+          phoneGpsKmh = Math.max(0, rawSpd * 3.6);
+          updateGpsUI();
+          pushGpsSpeedToEsp(false);
+          renderDiagnostics();
+        },
+        (err) => {
+          stopPhoneGps();
+          cfg.gpsEnabled = false;
+          saveCfgToStorage();
+          if (!silent) showToast('Sin señal/permiso GPS (ESP32 sigue en modo 6 ejes)');
+        },
+        { enableHighAccuracy: true, maximumAge: 1000, timeout: 8000 }
+      );
+      if (gpsKeepaliveTimer) clearInterval(gpsKeepaliveTimer);
+      gpsKeepaliveTimer = setInterval(() => {
+        if (phoneGpsKmh !== null) pushGpsSpeedToEsp(true);
+      }, 1500);
+      updateGpsUI();
+      if (!silent) showToast('GPS del móvil activado');
+    }
+
+    function stopPhoneGps() {
+      if (gpsWatchId !== null) {
+        try { navigator.geolocation.clearWatch(gpsWatchId); } catch (e) {}
+        gpsWatchId = null;
+      }
+      if (gpsKeepaliveTimer) {
+        clearInterval(gpsKeepaliveTimer);
+        gpsKeepaliveTimer = null;
+      }
+      phoneGpsKmh = null;
+      espGpsActive = false;
+      espGpsKmh = 0;
+      updateGpsUI();
+      renderDiagnostics();
     }
 
     async function sendWsCmd(obj) {
@@ -1563,6 +1683,9 @@
           bleTelChar = null;
           bleCmdChar = null;
           bleCfgCharGlobal = null;
+          espGpsActive = false;
+          espGpsKmh = 0;
+          updateGpsUI();
       bleCfgCharGlobal = null;
           bleLuxL = null;
           bleLuxR = null;
@@ -1610,6 +1733,9 @@
             if (typeof d.tCnt === 'number') diagState.tCnt = d.tCnt;
             if (typeof d.fall !== 'undefined') diagState.fall = Boolean(d.fall);
             if (typeof d.mpu !== 'undefined') diagState.mpu = Boolean(d.mpu);
+            if (typeof d.gps !== 'undefined') espGpsActive = Boolean(d.gps);
+            if (typeof d.spd === 'number') espGpsKmh = d.spd;
+            updateGpsUI();
             renderDiagnostics();
             if (typeof d.luxL !== 'undefined') bleLuxL = Boolean(d.luxL);
             if (typeof d.luxR !== 'undefined') bleLuxR = Boolean(d.luxR);
@@ -1656,6 +1782,7 @@
         el('connLabel').className = 'text-[10px] font-bold tracking-wide text-emerald-300';
         el('connDot').className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0';
         showToast('Conectado por Bluetooth al ESP32');
+        if (cfg.gpsEnabled) startPhoneGps(true);
       } catch (e) {
         if (e && e.name !== 'NotFoundError') {
           el('espScanStatus').textContent = 'Error de conexión BLE';
@@ -1838,6 +1965,19 @@
     }
     el('btnHudMod1').addEventListener('click', () => switchModelFromHud(1));
     el('btnHudMod2').addEventListener('click', () => switchModelFromHud(2));
+
+    el('btnGpsPill').addEventListener('click', () => {
+      if (gpsWatchId !== null) {
+        stopPhoneGps();
+        cfg.gpsEnabled = false;
+        saveCfgToStorage();
+        showToast('GPS desactivado (ESP32 sigue en modo 6 ejes)');
+      } else {
+        cfg.gpsEnabled = true;
+        saveCfgToStorage();
+        startPhoneGps(false);
+      }
+    });
 
     el('chooseAlt1').addEventListener('click', () => {
       draftCfg.model = 1; markDraftDirty(); syncDraftToSettingsUI();

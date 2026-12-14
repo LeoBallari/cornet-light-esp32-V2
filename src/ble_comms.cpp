@@ -284,6 +284,8 @@ void BleComms::sendTelemetry() {
   doc["manual"] = snapCfg.manualBothLights ? 1 : 0;
   doc["model"]  = snapCfg.model;
   doc["thresh"] = snapCfg.lightThresh;
+  doc["gps"]    = snapTel.gpsActive ? 1 : 0;
+  doc["spd"]    = roundf(snapTel.gpsKmh * 10.0f) / 10.0f;
   doc["mpu"]    = snapTel.mpuOk ? 1 : 0;
 
   int notif = gCalNotifyCode;
