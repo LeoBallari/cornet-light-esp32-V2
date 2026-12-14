@@ -15,6 +15,7 @@ volatile unsigned long gLastSpeedMs = 0;
 
 volatile bool gRequestTareZero = false;
 volatile bool gRequestGyroCal  = false;
+volatile bool gClearTempTable  = false;
 volatile bool gConfigDirty     = false;
 volatile int  gCalNotifyCode   = 0;
 
@@ -27,6 +28,68 @@ static Mpu6050Driver imu;
 static LeanEstimator estimator;
 static RelayControl relays;
 static BleComms comms;
+
+static int tempToBin(float tempC) {
+  int idx = (int)lroundf((tempC - TEMP_BIN_MIN) / TEMP_BIN_STEP);
+  if (idx < 0) idx = 0;
+  if (idx >= TEMP_BIN_COUNT) idx = TEMP_BIN_COUNT - 1;
+  return idx;
+}
+
+static bool evalTempTable(const SystemConfig& cfg, float smoothTempC,
+                          float& outBx, float& outBy, float& outBz, int& outCount) {
+  int count = 0;
+  float minT = 1e6f, maxT = -1e6f;
+  int lowIdx = -1, highIdx = -1;
+  float lowT = -1e6f, highT = 1e6f;
+
+  for (int i = 0; i < TEMP_BIN_COUNT; i++) {
+    if (!cfg.tempTable[i].valid) continue;
+    float t = cfg.tempTable[i].tempC;
+    count++;
+    if (t < minT) minT = t;
+    if (t > maxT) maxT = t;
+    if (t <= smoothTempC && t >= lowT) {
+      lowT = t;
+      lowIdx = i;
+    }
+    if (t >= smoothTempC && t <= highT) {
+      highT = t;
+      highIdx = i;
+    }
+  }
+
+  outCount = count;
+  if (count >= 2 && (maxT - minT) >= 4.0f) {
+    if (lowIdx < 0) {
+      outBx = cfg.tempTable[highIdx].bx;
+      outBy = cfg.tempTable[highIdx].by;
+      outBz = cfg.tempTable[highIdx].bz;
+    } else if (highIdx < 0) {
+      outBx = cfg.tempTable[lowIdx].bx;
+      outBy = cfg.tempTable[lowIdx].by;
+      outBz = cfg.tempTable[lowIdx].bz;
+    } else if (lowIdx == highIdx || fabsf(cfg.tempTable[highIdx].tempC - cfg.tempTable[lowIdx].tempC) < 0.1f) {
+      outBx = cfg.tempTable[lowIdx].bx;
+      outBy = cfg.tempTable[lowIdx].by;
+      outBz = cfg.tempTable[lowIdx].bz;
+    } else {
+      float frac = (smoothTempC - cfg.tempTable[lowIdx].tempC) /
+                   (cfg.tempTable[highIdx].tempC - cfg.tempTable[lowIdx].tempC);
+      if (frac < 0.0f) frac = 0.0f;
+      if (frac > 1.0f) frac = 1.0f;
+      outBx = cfg.tempTable[lowIdx].bx + frac * (cfg.tempTable[highIdx].bx - cfg.tempTable[lowIdx].bx);
+      outBy = cfg.tempTable[lowIdx].by + frac * (cfg.tempTable[highIdx].by - cfg.tempTable[lowIdx].by);
+      outBz = cfg.tempTable[lowIdx].bz + frac * (cfg.tempTable[highIdx].bz - cfg.tempTable[lowIdx].bz);
+    }
+    return true;
+  }
+
+  outBx = cfg.gyroBiasX;
+  outBy = cfg.gyroBiasY;
+  outBz = cfg.gyroBiasZ;
+  return false;
+}
 
 // ====================================================
 // TAREA CORE 1: SENSORIZACIÓN 100 Hz + SALIDA DE RELÉS
@@ -54,6 +117,8 @@ void TaskSensorAndLights(void* pvParameters) {
   unsigned long tareStartMs = 0;
 
   bool estimatorInitialized = false;
+  bool smoothTempInit = false;
+  float smoothTempC = 25.0f;
   int bootStableCount = 0;
   int frozenCount = 0;
   float prevAx = 0, prevAy = 0, prevAz = 0, prevGx = 0, prevGy = 0, prevGz = 0;
@@ -73,7 +138,22 @@ void TaskSensorAndLights(void* pvParameters) {
       xSemaphoreGive(gMutex);
     }
 
-    ImuRawData raw = imu.readScaled(localCfg.gyroBiasX, localCfg.gyroBiasY, localCfg.gyroBiasZ);
+    float effBx = localCfg.gyroBiasX;
+    float effBy = localCfg.gyroBiasY;
+    float effBz = localCfg.gyroBiasZ;
+    int tempTableCount = 0;
+    bool tempCompActive = evalTempTable(localCfg, smoothTempC, effBx, effBy, effBz, tempTableCount);
+
+    ImuRawData raw = imu.readScaled(effBx, effBy, effBz);
+    if (raw.valid) {
+      if (!smoothTempInit) {
+        smoothTempC = raw.tempC;
+        smoothTempInit = true;
+      } else {
+        smoothTempC += 0.01f * (raw.tempC - smoothTempC);
+      }
+    }
+
     float totalG = sqrtf(raw.ax * raw.ax + raw.ay * raw.ay + raw.az * raw.az);
 
     bool isStationary = raw.valid &&
@@ -88,21 +168,36 @@ void TaskSensorAndLights(void* pvParameters) {
         gCalNotifyCode = -1;
         Serial.println("[CAL] Rechazada: la moto está en movimiento.");
       } else {
-        float bx = 0, by = 0, bz = 0;
-        if (imu.calibrateGyroBias(bx, by, bz, 1500)) {
+        float bx = 0, by = 0, bz = 0, calTempC = smoothTempC;
+        if (imu.calibrateGyroBias(bx, by, bz, 1500, &calTempC)) {
+          int bin = tempToBin(calTempC);
           if (xSemaphoreTake(gMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
             gConfig.gyroBiasX = bx;
             gConfig.gyroBiasY = by;
             gConfig.gyroBiasZ = bz;
+            if (gConfig.tempTable[bin].valid) {
+              gConfig.tempTable[bin].tempC = 0.5f * gConfig.tempTable[bin].tempC + 0.5f * calTempC;
+              gConfig.tempTable[bin].bx    = 0.5f * gConfig.tempTable[bin].bx    + 0.5f * bx;
+              gConfig.tempTable[bin].by    = 0.5f * gConfig.tempTable[bin].by    + 0.5f * by;
+              gConfig.tempTable[bin].bz    = 0.5f * gConfig.tempTable[bin].bz    + 0.5f * bz;
+            } else {
+              gConfig.tempTable[bin].valid = true;
+              gConfig.tempTable[bin].tempC = calTempC;
+              gConfig.tempTable[bin].bx    = bx;
+              gConfig.tempTable[bin].by    = by;
+              gConfig.tempTable[bin].bz    = bz;
+            }
             localCfg = gConfig;
             gConfigDirty = true;
             xSemaphoreGive(gMutex);
           }
+          smoothTempC = calTempC;
+          tempCompActive = evalTempTable(localCfg, smoothTempC, effBx, effBy, effBz, tempTableCount);
           estimator.reset();
           estimatorInitialized = false;
           prevMicros = micros();
           gCalNotifyCode = 2;
-          Serial.printf("[CAL] Bias guardado: X=%.2f Y=%.2f Z=%.2f\n", bx, by, bz);
+          Serial.printf("[CAL] Bias guardado (%.1f°C, cajón %d): X=%.2f Y=%.2f Z=%.2f\n", calTempC, bin, bx, by, bz);
         } else {
           gCalNotifyCode = -1;
         }
@@ -197,14 +292,26 @@ void TaskSensorAndLights(void* pvParameters) {
     }
 
     if (xSemaphoreTake(gMutex, pdMS_TO_TICKS(2)) == pdTRUE) {
-      gTelemetry.angleDeg     = estAngle;
-      gTelemetry.wxDegS       = raw.gx;
-      gTelemetry.totalG       = totalG;
-      gTelemetry.tempC        = raw.tempC;
-      gTelemetry.lightLeftOn  = luxL;
-      gTelemetry.lightRightOn = luxR;
-      gTelemetry.isTurning    = isTurning;
-      gTelemetry.mpuOk        = sensorHealthy;
+      gTelemetry.angleDeg       = estAngle;
+      gTelemetry.ax             = raw.ax;
+      gTelemetry.ay             = raw.ay;
+      gTelemetry.az             = raw.az;
+      gTelemetry.wxDegS         = raw.gx;
+      gTelemetry.wyDegS         = raw.gy;
+      gTelemetry.wzDegS         = raw.gz;
+      gTelemetry.effBiasX       = effBx;
+      gTelemetry.effBiasY       = effBy;
+      gTelemetry.effBiasZ       = effBz;
+      gTelemetry.totalG         = totalG;
+      gTelemetry.tempC          = smoothTempC;
+      gTelemetry.lightLeftOn    = luxL;
+      gTelemetry.lightRightOn   = luxR;
+      gTelemetry.isTurning      = isTurning;
+      gTelemetry.isStationary   = isStationary;
+      gTelemetry.tempCompActive = tempCompActive;
+      gTelemetry.fallCutoff     = fallCutoff;
+      gTelemetry.tempTableCount = tempTableCount;
+      gTelemetry.mpuOk          = sensorHealthy;
       xSemaphoreGive(gMutex);
     }
   }

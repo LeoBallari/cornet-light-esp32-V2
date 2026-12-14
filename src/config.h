@@ -30,7 +30,22 @@
 #define BLE_CHAR_CFG_UUID "2c84a1b0-36e1-4688-b7f5-ea07361b26a9"
 
 // ==========================================
-// 3. ESTRUCTURAS COMPARTIDAS (CORE 0 <-> CORE 1)
+// 3. TABLA TÉRMICA DE BIAS DEL GIROSCOPIO
+// ==========================================
+static constexpr int   TEMP_BIN_COUNT = 13;   // 5 °C a 65 °C en pasos de 5 °C
+static constexpr float TEMP_BIN_MIN   = 5.0f;
+static constexpr float TEMP_BIN_STEP  = 5.0f;
+
+struct TempBiasEntry {
+  bool  valid = false;
+  float tempC = 0.0f;
+  float bx    = 0.0f;
+  float by    = 0.0f;
+  float bz    = 0.0f;
+};
+
+// ==========================================
+// 4. ESTRUCTURAS COMPARTIDAS (CORE 0 <-> CORE 1)
 // ==========================================
 struct SystemConfig {
   uint8_t model = 2;            // 1 = Complementario Adaptativo, 2 = EKF 3D (Recomendado)
@@ -53,6 +68,9 @@ struct SystemConfig {
   float gyroBiasZ = 0.0f;
   bool invertAxis = false;
 
+  // Tabla térmica de bias (cajones cada 5 °C)
+  TempBiasEntry tempTable[TEMP_BIN_COUNT];
+
   // Luces Auxiliares y Protección de Caballete
   float lightThresh = 10.0f;    // Umbral de encendido (°)
   float lightHyst = 2.0f;       // Histéresis de apagado (°)
@@ -62,12 +80,24 @@ struct SystemConfig {
 
 struct TelemetryData {
   float angleDeg = 0.0f;
+  float ax = 0.0f;
+  float ay = 0.0f;
+  float az = 1.0f;
   float wxDegS = 0.0f;
+  float wyDegS = 0.0f;
+  float wzDegS = 0.0f;
+  float effBiasX = 0.0f;
+  float effBiasY = 0.0f;
+  float effBiasZ = 0.0f;
   float totalG = 1.0f;
   float tempC = 25.0f;
   bool lightLeftOn = false;
   bool lightRightOn = false;
   bool isTurning = false;
+  bool isStationary = false;
+  bool tempCompActive = false;
+  bool fallCutoff = false;
+  int  tempTableCount = 0;
   bool mpuOk = false;
 };
 
@@ -82,8 +112,9 @@ extern volatile unsigned long gLastSpeedMs;
 // Banderas atómicas entre Core 0 y Core 1
 extern volatile bool gRequestTareZero;
 extern volatile bool gRequestGyroCal;
+extern volatile bool gClearTempTable;
 extern volatile bool gConfigDirty;     // Core 0 guarda en NVS cuando está en true
-extern volatile int  gCalNotifyCode;   // 0=none, 1=tareOK, 2=gyroOK, -1=rejectedMoving
+extern volatile int  gCalNotifyCode;   // 0=none, 1=tareOK, 2=gyroOK, -1=rejectedMoving, 3=tableCleared
 
 // Control remoto opcional de luces ("cmd":"lights")
 extern volatile bool gRemoteLightsActive;

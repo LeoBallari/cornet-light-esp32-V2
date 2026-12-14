@@ -18,7 +18,7 @@ class Mpu6050Driver {
 public:
   bool begin(int sdaPin, int sclPin);
   ImuRawData readScaled(float biasX, float biasY, float biasZ);
-  bool calibrateGyroBias(float& outBiasX, float& outBiasY, float& outBiasZ, int samples = 250);
+  bool calibrateGyroBias(float& outBiasX, float& outBiasY, float& outBiasZ, int samples = 250, float* outTempC = nullptr);
 
 private:
   static constexpr uint8_t MPU_ADDR = 0x68;

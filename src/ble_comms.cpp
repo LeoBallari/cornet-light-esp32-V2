@@ -39,7 +39,17 @@ static void updateCfgCharacteristic() {
   doc["lightHyst"]   = roundf(snapCfg.lightHyst * 10.0f) / 10.0f;
   doc["calOffset"]   = roundf(snapCfg.calOffset * 100.0f) / 100.0f;
 
-  char buf[320];
+  JsonArray tArr = doc["tTable"].to<JsonArray>();
+  for (int i = 0; i < TEMP_BIN_COUNT; i++) {
+    if (!snapCfg.tempTable[i].valid) continue;
+    JsonArray row = tArr.add<JsonArray>();
+    row.add(roundf(snapCfg.tempTable[i].tempC * 10.0f) / 10.0f);
+    row.add(roundf(snapCfg.tempTable[i].bx * 100.0f) / 100.0f);
+    row.add(roundf(snapCfg.tempTable[i].by * 100.0f) / 100.0f);
+    row.add(roundf(snapCfg.tempTable[i].bz * 100.0f) / 100.0f);
+  }
+
+  char buf[512];
   size_t len = serializeJson(doc, buf, sizeof(buf));
   pCfgChar->setValue((const uint8_t*)buf, len);
 }
@@ -91,6 +101,27 @@ void BleComms::loadConfigFromNVS(SystemConfig& cfg) {
   cfg.lightThresh = clampFinite(prefs.getFloat("lTh", cfg.lightThresh), 2.0f, 45.0f, 10.0f);
   cfg.lightHyst   = clampFinite(prefs.getFloat("lHyst", cfg.lightHyst), 0.5f, cfg.lightThresh - 0.5f, 2.0f);
   cfg.minSpeedKmh = clampFinite(prefs.getFloat("minSpd", cfg.minSpeedKmh), 0.0f, 60.0f, 0.0f);
+
+  size_t readLen = prefs.getBytes("tTable", cfg.tempTable, sizeof(cfg.tempTable));
+  if (readLen == sizeof(cfg.tempTable)) {
+    for (int i = 0; i < TEMP_BIN_COUNT; i++) {
+      if (!cfg.tempTable[i].valid ||
+          !isfinite(cfg.tempTable[i].tempC) ||
+          !isfinite(cfg.tempTable[i].bx) ||
+          !isfinite(cfg.tempTable[i].by) ||
+          !isfinite(cfg.tempTable[i].bz) ||
+          cfg.tempTable[i].tempC < -20.0f || cfg.tempTable[i].tempC > 100.0f ||
+          fabsf(cfg.tempTable[i].bx) > 25.0f ||
+          fabsf(cfg.tempTable[i].by) > 25.0f ||
+          fabsf(cfg.tempTable[i].bz) > 25.0f) {
+        cfg.tempTable[i] = TempBiasEntry{};
+      }
+    }
+  } else {
+    for (int i = 0; i < TEMP_BIN_COUNT; i++) {
+      cfg.tempTable[i] = TempBiasEntry{};
+    }
+  }
   prefs.end();
 }
 
@@ -113,6 +144,7 @@ void BleComms::saveConfigToNVS(const SystemConfig& cfg) {
   prefs.putFloat("lTh", cfg.lightThresh);
   prefs.putFloat("lHyst", cfg.lightHyst);
   prefs.putFloat("minSpd", cfg.minSpeedKmh);
+  prefs.putBytes("tTable", cfg.tempTable, sizeof(cfg.tempTable));
   prefs.end();
 }
 
@@ -126,6 +158,16 @@ void BleComms::handleCommandPayload(const char* payload, size_t length) {
     gRequestTareZero = true;
   } else if (strcmp(cmd, "calGyro") == 0) {
     gRequestGyroCal = true;
+  } else if (strcmp(cmd, "clearTempTable") == 0) {
+    if (xSemaphoreTake(gMutex, pdMS_TO_TICKS(30)) == pdTRUE) {
+      for (int i = 0; i < TEMP_BIN_COUNT; i++) {
+        gConfig.tempTable[i] = TempBiasEntry{};
+      }
+      gConfigDirty = true;
+      xSemaphoreGive(gMutex);
+      gCalNotifyCode = 3;
+      Serial.println("[CAL] Tabla térmica de bias borrada.");
+    }
   } else if (strcmp(cmd, "setSpeed") == 0) {
     float kmh = doc["kmh"] | 0.0f;
     if (isfinite(kmh) && kmh >= 0.0f && kmh < 350.0f) {
@@ -221,8 +263,21 @@ void BleComms::sendTelemetry() {
 
   JsonDocument doc;
   doc["angle"]  = roundf(snapTel.angleDeg * 10.0f) / 10.0f;
+  doc["ax"]     = roundf(snapTel.ax * 100.0f) / 100.0f;
+  doc["ay"]     = roundf(snapTel.ay * 100.0f) / 100.0f;
+  doc["az"]     = roundf(snapTel.az * 100.0f) / 100.0f;
   doc["wx"]     = roundf(snapTel.wxDegS * 10.0f) / 10.0f;
+  doc["wy"]     = roundf(snapTel.wyDegS * 10.0f) / 10.0f;
+  doc["wz"]     = roundf(snapTel.wzDegS * 10.0f) / 10.0f;
+  doc["bx"]     = roundf(snapTel.effBiasX * 100.0f) / 100.0f;
+  doc["by"]     = roundf(snapTel.effBiasY * 100.0f) / 100.0f;
+  doc["bz"]     = roundf(snapTel.effBiasZ * 100.0f) / 100.0f;
   doc["g"]      = roundf(snapTel.totalG * 100.0f) / 100.0f;
+  doc["temp"]   = roundf(snapTel.tempC * 10.0f) / 10.0f;
+  doc["stat"]   = snapTel.isStationary ? 1 : 0;
+  doc["tComp"]  = snapTel.tempCompActive ? 1 : 0;
+  doc["tCnt"]   = snapTel.tempTableCount;
+  doc["fall"]   = snapTel.fallCutoff ? 1 : 0;
   doc["turn"]   = snapTel.isTurning ? 1 : 0;
   doc["luxL"]   = snapTel.lightLeftOn ? 1 : 0;
   doc["luxR"]   = snapTel.lightRightOn ? 1 : 0;
@@ -237,7 +292,7 @@ void BleComms::sendTelemetry() {
     doc["calEvent"] = notif;
   }
 
-  char jsonBuf[220];
+  char jsonBuf[384];
   size_t len = serializeJson(doc, jsonBuf, sizeof(jsonBuf));
   pTelChar->setValue((const uint8_t*)jsonBuf, len);
   pTelChar->notify();
@@ -282,10 +337,10 @@ void BleComms::loop() {
         const char* modo = snapCfg.manualBothLights ? "MANUAL"
                          : (gRemoteLightsActive && (now - gLastRemoteLightsMs < 2000)) ? "REMOTO"
                          : "AUTO";
-        Serial.printf("[MON] Ang:%5.1f° %-6s | %-5s | Umbral:%4.1f°/%4.1f° | IZQ(%d):%-3s DER(%d):%-3s | %s | BLE:%s\n",
+        Serial.printf("[MON] Ang:%5.1f° %-6s | %-5s | T:%4.1f°C (%d/13) | IZQ(%d):%-3s DER(%d):%-3s | %s | BLE:%s\n",
                       absAng, dir,
                       snapTel.isTurning ? "CURVA" : "RECTA",
-                      onTh, offTh,
+                      snapTel.tempC, snapTel.tempTableCount,
                       PIN_RELAY_LEFT,  snapTel.lightLeftOn  ? "ON" : "OFF",
                       PIN_RELAY_RIGHT, snapTel.lightRightOn ? "ON" : "OFF",
                       modo,

@@ -62,8 +62,8 @@ ImuRawData Mpu6050Driver::readScaled(float biasX, float biasY, float biasZ) {
   return data;
 }
 
-bool Mpu6050Driver::calibrateGyroBias(float& outBiasX, float& outBiasY, float& outBiasZ, int samples) {
-  double sumX = 0, sumY = 0, sumZ = 0;
+bool Mpu6050Driver::calibrateGyroBias(float& outBiasX, float& outBiasY, float& outBiasZ, int samples, float* outTempC) {
+  double sumX = 0, sumY = 0, sumZ = 0, sumT = 0;
   int validCount = 0;
 
   for (int i = 0; i < samples; i++) {
@@ -76,6 +76,7 @@ bool Mpu6050Driver::calibrateGyroBias(float& outBiasX, float& outBiasY, float& o
       sumX += d.gx;
       sumY += d.gy;
       sumZ += d.gz;
+      sumT += d.tempC;
       validCount++;
     }
     vTaskDelay(pdMS_TO_TICKS(4));
@@ -86,5 +87,6 @@ bool Mpu6050Driver::calibrateGyroBias(float& outBiasX, float& outBiasY, float& o
   outBiasX = (float)(sumX / validCount);
   outBiasY = (float)(sumY / validCount);
   outBiasZ = (float)(sumZ / validCount);
+  if (outTempC) *outTempC = (float)(sumT / validCount);
   return true;
 }
