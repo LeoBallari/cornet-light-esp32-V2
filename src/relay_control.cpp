@@ -18,6 +18,24 @@ void RelayControl::begin() {
   writePin(PIN_RELAY_RIGHT, false);
 }
 
+// Doble destello de confirmación de arranque: los relés conmutan brevemente y quedan apagados.
+void RelayControl::bootFlash(uint8_t flashes, unsigned long onMs, unsigned long offMs) {
+  for (uint8_t i = 0; i < flashes; i++) {
+    writePin(PIN_RELAY_LEFT, true);
+    writePin(PIN_RELAY_RIGHT, true);
+    leftState = true;
+    rightState = true;
+    vTaskDelay(pdMS_TO_TICKS(onMs));
+    writePin(PIN_RELAY_LEFT, false);
+    writePin(PIN_RELAY_RIGHT, false);
+    leftState = false;
+    rightState = false;
+    if (i + 1 < flashes) {
+      vTaskDelay(pdMS_TO_TICKS(offMs));
+    }
+  }
+}
+
 void RelayControl::forceOff(bool& outLeftOn, bool& outRightOn) {
   leftState = false;
   rightState = false;

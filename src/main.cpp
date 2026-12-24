@@ -98,6 +98,7 @@ void TaskSensorAndLights(void* pvParameters) {
   (void)pvParameters;
 
   relays.begin();
+  relays.bootFlash(); // doble destello de confirmación de arranque (queda apagado)
   bool mpuOk = imu.begin(PIN_I2C_SDA, PIN_I2C_SCL);
   Serial.println(mpuOk ? "[MPU6050] Inicializado OK (DLPF 10Hz) en Core 1." : "[MPU6050] Error I2C (0x68).");
 
