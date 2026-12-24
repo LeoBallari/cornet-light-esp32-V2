@@ -504,22 +504,31 @@
               <div id="configAlt1" class="bg-slate-900/80 border border-sky-500/30 rounded-xl p-3.5 space-y-3">
                 <div class="text-xs font-bold text-sky-300 uppercase tracking-wider">Parámetros de Modelo 1</div>
                 <div>
-                  <div class="flex justify-between text-xs mb-1">
-                    <span class="text-slate-300">Peso giroscopio (α_base)</span>
+                  <div class="flex items-center justify-between text-xs mb-1 gap-2">
+                    <span class="flex items-center gap-1.5 text-slate-300">
+                      <span>Peso giroscopio (α_base)</span>
+                      <button type="button" data-help="m1_alpha" aria-label="Ayuda sobre Peso giroscopio" class="w-4 h-4 rounded-full bg-sky-500/15 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40 text-[10px] font-bold leading-none flex items-center justify-center transition">?</button>
+                    </span>
                     <span id="cfgLblAlpha" class="mono text-sky-300">0.980</span>
                   </div>
                   <input id="cfgAlpha" type="range" min="0.85" max="0.998" step="0.002" value="0.980" class="w-full" />
                 </div>
                 <div>
-                  <div class="flex justify-between text-xs mb-1">
-                    <span class="text-slate-300">Umbral centrífugo (|‖a‖ - g|)</span>
+                  <div class="flex items-center justify-between text-xs mb-1 gap-2">
+                    <span class="flex items-center gap-1.5 text-slate-300">
+                      <span>Umbral centrífugo (|‖a‖ - g|)</span>
+                      <button type="button" data-help="m1_acc" aria-label="Ayuda sobre Umbral centrífugo" class="w-4 h-4 rounded-full bg-sky-500/15 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40 text-[10px] font-bold leading-none flex items-center justify-center transition">?</button>
+                    </span>
                     <span id="cfgLblAccThresh" class="mono text-sky-300">0.08 g</span>
                   </div>
                   <input id="cfgAccThresh" type="range" min="0.02" max="0.40" step="0.01" value="0.08" class="w-full" />
                 </div>
                 <div>
-                  <div class="flex justify-between text-xs mb-1">
-                    <span class="text-slate-300">Umbral giro yaw (|ω_z|)</span>
+                  <div class="flex items-center justify-between text-xs mb-1 gap-2">
+                    <span class="flex items-center gap-1.5 text-slate-300">
+                      <span>Umbral giro yaw (|ω_z|)</span>
+                      <button type="button" data-help="m1_yaw" aria-label="Ayuda sobre Umbral giro yaw" class="w-4 h-4 rounded-full bg-sky-500/15 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40 text-[10px] font-bold leading-none flex items-center justify-center transition">?</button>
+                    </span>
                     <span id="cfgLblM1Yaw" class="mono text-sky-300">6 °/s</span>
                   </div>
                   <input id="cfgM1Yaw" type="range" min="2" max="30" step="1" value="6" class="w-full" />
@@ -529,29 +538,41 @@
               <div id="configAlt2" class="hidden bg-slate-900/80 border border-emerald-500/30 rounded-xl p-3.5 space-y-3">
                 <div class="text-xs font-bold text-emerald-300 uppercase tracking-wider">Parámetros de Modelo 2</div>
                 <div>
-                  <div class="flex justify-between text-xs mb-1">
-                    <span class="text-slate-300">Ruido de proceso (Q_φ)</span>
+                  <div class="flex items-center justify-between text-xs mb-1 gap-2">
+                    <span class="flex items-center gap-1.5 text-slate-300">
+                      <span>Ruido de proceso (Q_φ)</span>
+                      <button type="button" data-help="m2_q" aria-label="Ayuda sobre Ruido de proceso" class="w-4 h-4 rounded-full bg-emerald-500/15 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 text-[10px] font-bold leading-none flex items-center justify-center transition">?</button>
+                    </span>
                     <span id="cfgLblQAngle" class="mono text-emerald-300">0.0030</span>
                   </div>
                   <input id="cfgQAngle" type="range" min="0.0005" max="0.02" step="0.0005" value="0.003" class="w-full slider-m2" />
                 </div>
                 <div>
-                  <div class="flex justify-between text-xs mb-1">
-                    <span class="text-slate-300">Confianza gravedad recta (R_recta)</span>
+                  <div class="flex items-center justify-between text-xs mb-1 gap-2">
+                    <span class="flex items-center gap-1.5 text-slate-300">
+                      <span>Confianza gravedad recta (R_recta)</span>
+                      <button type="button" data-help="m2_rstraight" aria-label="Ayuda sobre Confianza gravedad recta" class="w-4 h-4 rounded-full bg-emerald-500/15 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 text-[10px] font-bold leading-none flex items-center justify-center transition">?</button>
+                    </span>
                     <span id="cfgLblRStraight" class="mono text-emerald-300">0.040</span>
                   </div>
                   <input id="cfgRStraight" type="range" min="0.005" max="0.30" step="0.005" value="0.04" class="w-full slider-m2" />
                 </div>
                 <div>
-                  <div class="flex justify-between text-xs mb-1">
-                    <span class="text-slate-300">Confianza cinemática curva (R_curva)</span>
+                  <div class="flex items-center justify-between text-xs mb-1 gap-2">
+                    <span class="flex items-center gap-1.5 text-slate-300">
+                      <span>Confianza cinemática curva (R_curva)</span>
+                      <button type="button" data-help="m2_rturn" aria-label="Ayuda sobre Confianza cinemática curva" class="w-4 h-4 rounded-full bg-emerald-500/15 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 text-[10px] font-bold leading-none flex items-center justify-center transition">?</button>
+                    </span>
                     <span id="cfgLblRTurn" class="mono text-emerald-300">0.08</span>
                   </div>
                   <input id="cfgRTurn" type="range" min="0.01" max="0.60" step="0.01" value="0.08" class="w-full slider-m2" />
                 </div>
                 <div>
-                  <div class="flex justify-between text-xs mb-1">
-                    <span class="text-slate-300">Umbral detección curva (|ω_z|)</span>
+                  <div class="flex items-center justify-between text-xs mb-1 gap-2">
+                    <span class="flex items-center gap-1.5 text-slate-300">
+                      <span>Umbral detección curva (|ω_z|)</span>
+                      <button type="button" data-help="m2_yaw" aria-label="Ayuda sobre Umbral detección curva" class="w-4 h-4 rounded-full bg-emerald-500/15 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 text-[10px] font-bold leading-none flex items-center justify-center transition">?</button>
+                    </span>
                     <span id="cfgLblM2Yaw" class="mono text-emerald-300">8 °/s</span>
                   </div>
                   <input id="cfgM2Yaw" type="range" min="3" max="25" step="1" value="8" class="w-full slider-m2" />
@@ -741,6 +762,45 @@
                 </button>
                 <button id="btnConfirmStay" type="button" class="px-3 py-2 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition">
                   Seguir editando
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Parameter Help Modal (no-scroll, color-coded by Model) -->
+          <div id="paramHelpModal" class="hidden absolute inset-0 bg-slate-950/88 backdrop-blur-sm z-50 items-center justify-center p-3 sm:p-4">
+            <div id="paramHelpCard" class="bg-slate-900 border border-sky-500/50 rounded-2xl p-4 sm:p-5 max-w-xl w-full shadow-2xl space-y-2.5 sm:space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <span id="paramHelpModelBadge" class="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-sky-500/15 text-sky-300 border border-sky-500/40">
+                  MODELO 1 · Filtro Complementario
+                </span>
+                <span id="paramHelpSuggested" class="mono text-[11px] px-2 py-0.5 rounded bg-slate-950 border border-slate-700 text-slate-200">
+                  Sugerido: 0.980
+                </span>
+              </div>
+
+              <div id="paramHelpTitle" class="text-base sm:text-lg font-bold text-white leading-tight">
+                Peso giroscopio (α_base)
+              </div>
+
+              <p id="paramHelpDesc" class="text-xs sm:text-sm text-slate-300 leading-snug">
+                Define cuánto confía el filtro en el giroscopio frente al acelerómetro.
+              </p>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div class="bg-slate-950/80 border border-emerald-500/25 rounded-xl p-2.5 sm:p-3">
+                  <div class="text-[11px] font-bold text-emerald-300 uppercase tracking-wide mb-0.5">▲ Si lo subís</div>
+                  <p id="paramHelpUp" class="text-xs sm:text-[13px] text-slate-200 leading-snug"></p>
+                </div>
+                <div class="bg-slate-950/80 border border-amber-500/25 rounded-xl p-2.5 sm:p-3">
+                  <div class="text-[11px] font-bold text-amber-300 uppercase tracking-wide mb-0.5">▼ Si lo bajás</div>
+                  <p id="paramHelpDown" class="text-xs sm:text-[13px] text-slate-200 leading-snug"></p>
+                </div>
+              </div>
+
+              <div class="flex justify-end pt-0.5">
+                <button id="btnCloseParamHelp" type="button" class="px-5 py-1.5 text-xs sm:text-sm font-bold rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 transition">
+                  Entendido
                 </button>
               </div>
             </div>
@@ -2032,6 +2092,118 @@
     });
 
     el('btnQuickZero').addEventListener('click', calibrateZeroNow);
+    const PARAM_HELP = {
+      m1_alpha: {
+        model: 1,
+        badge: 'MODELO 1 · Filtro Complementario',
+        title: 'Peso giroscopio (α_base)',
+        suggested: 'Sugerido: 0.980',
+        desc: 'Define cuánto confía el filtro en el giroscopio frente al acelerómetro.',
+        up: 'Lectura más suave y estable ante vibraciones y pozos, pero tarda más en corregir el drift.',
+        down: 'Corrige más rápido la deriva, pero se vuelve más sensible a vibraciones y frenadas.'
+      },
+      m1_acc: {
+        model: 1,
+        badge: 'MODELO 1 · Filtro Complementario',
+        title: 'Umbral centrífugo (|‖a‖ - g|)',
+        suggested: 'Sugerido: 0.08 g',
+        desc: 'Cuánto puede alejarse la aceleración total de 1 g antes de dejar de confiar en el acelerómetro.',
+        up: 'Corrige con acelerómetro más seguido, pero deja entrar más error en aceleraciones o curvas.',
+        down: 'Filtra mejor los pozos y la fuerza centrífuga, pero queda más tiempo dependiendo solo del giroscopio.'
+      },
+      m1_yaw: {
+        model: 1,
+        badge: 'MODELO 1 · Filtro Complementario',
+        title: 'Umbral giro yaw (|ω_z|)',
+        suggested: 'Sugerido: 6 °/s',
+        desc: 'Velocidad de giro lateral necesaria para considerar que estás en curva y pausar la corrección del acelerómetro.',
+        up: 'Tarda más en detectar una curva; puede meter error en curvas largas y suaves.',
+        down: 'Protege antes en curvas abiertas, aunque pequeños zigzags también pausan la corrección.'
+      },
+      m2_q: {
+        model: 2,
+        badge: 'MODELO 2 · EKF + Cinemática 3D',
+        title: 'Ruido de proceso (Q_φ)',
+        suggested: 'Sugerido: 0.0030',
+        desc: 'Le indica al filtro qué tanto puede equivocarse la predicción del giroscopio en cada instante.',
+        up: 'Reacciona más rápido y corrige más con las mediciones, pero la aguja se mueve con menos suavidad.',
+        down: 'Confía más en el giroscopio (lectura más limpia y firme), pero tarda más en corregir desvíos reales.'
+      },
+      m2_rstraight: {
+        model: 2,
+        badge: 'MODELO 2 · EKF + Cinemática 3D',
+        title: 'Confianza gravedad recta (R_recta)',
+        suggested: 'Sugerido: 0.040',
+        desc: 'Define cuánto ruido espera en el acelerómetro cuando la moto va derecha.',
+        up: 'Confía menos en el acelerómetro: más suave con el asfalto roto, corrige el cero más lento.',
+        down: 'Confía más en el acelerómetro: vuelve al cero más rápido, pero copia más la vibración.'
+      },
+      m2_rturn: {
+        model: 2,
+        badge: 'MODELO 2 · EKF + Cinemática 3D',
+        title: 'Confianza cinemática curva (R_curva)',
+        suggested: 'Sugerido: 0.08',
+        desc: 'Define cuánto ruido espera en la fórmula de inclinación en curva (a partir de giro y velocidad).',
+        up: 'Confía menos en la fórmula y sigue más al giroscopio puro (filtra pozos, pero puede derivar en curvas largas).',
+        down: 'Confía más en la fórmula cinemática (mantiene mejor el ángulo en curvas largas, pero copia más baches).'
+      },
+      m2_yaw: {
+        model: 2,
+        badge: 'MODELO 2 · EKF + Cinemática 3D',
+        title: 'Umbral detección curva (|ω_z|)',
+        suggested: 'Sugerido: 8 °/s',
+        desc: 'Velocidad de giro lateral mínima para cambiar del modo recta al modo cinemática de curva.',
+        up: 'Solo activa el modo curva en giros más cerrados; puede quedarse en modo recta en curvones rápidos.',
+        down: 'Activa el modo curva antes y evita errores centrífugos, aunque pequeños esquives también lo activan.'
+      }
+    };
+
+    function openParamHelp(key) {
+      const info = PARAM_HELP[key];
+      if (!info) return;
+      const isM1 = info.model === 1;
+      el('paramHelpCard').className = isM1
+        ? 'bg-slate-900 border border-sky-500/50 rounded-2xl p-4 sm:p-5 max-w-xl w-full shadow-2xl space-y-2.5 sm:space-y-3'
+        : 'bg-slate-900 border border-emerald-500/50 rounded-2xl p-4 sm:p-5 max-w-xl w-full shadow-2xl space-y-2.5 sm:space-y-3';
+      el('paramHelpModelBadge').className = isM1
+        ? 'px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-sky-500/15 text-sky-300 border border-sky-500/40'
+        : 'px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-emerald-500/15 text-emerald-300 border border-emerald-500/40';
+      el('btnCloseParamHelp').className = isM1
+        ? 'px-5 py-1.5 text-xs sm:text-sm font-bold rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 transition'
+        : 'px-5 py-1.5 text-xs sm:text-sm font-bold rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition';
+      el('paramHelpModelBadge').textContent = info.badge;
+      el('paramHelpSuggested').textContent = info.suggested;
+      el('paramHelpTitle').textContent = info.title;
+      el('paramHelpDesc').textContent = info.desc;
+      el('paramHelpUp').textContent = info.up;
+      el('paramHelpDown').textContent = info.down;
+      const m = el('paramHelpModal');
+      m.classList.remove('hidden');
+      m.classList.add('flex');
+    }
+
+    function closeParamHelp() {
+      const m = el('paramHelpModal');
+      m.classList.add('hidden');
+      m.classList.remove('flex');
+    }
+
+    document.querySelectorAll('[data-help]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openParamHelp(btn.getAttribute('data-help'));
+      });
+    });
+    el('btnCloseParamHelp').addEventListener('click', closeParamHelp);
+    el('paramHelpModal').addEventListener('click', (e) => {
+      if (e.target === el('paramHelpModal')) closeParamHelp();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !el('paramHelpModal').classList.contains('hidden')) {
+        closeParamHelp();
+      }
+    });
+
     el('btnResetCalib').addEventListener('click', () => {
       draftCfg.calOffset = 0.0; draftCfg.mountError = 0.0;
       markDraftDirty(); syncDraftToSettingsUI();
