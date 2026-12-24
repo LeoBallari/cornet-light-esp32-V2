@@ -23,23 +23,6 @@
     .slider-m2 { accent-color: #10b981 !important; }
     .slider-cal { accent-color: #f59e0b !important; }
 
-    #hudGpsSpeedBadge {
-      --gps-speed-color: #38bdf8;
-      --gps-speed-bg: rgba(56, 189, 248, 0.12);
-      --gps-speed-border: rgba(56, 189, 248, 0.45);
-      background: var(--gps-speed-bg);
-      border-color: var(--gps-speed-border);
-    }
-    #hudGpsSpeedBadge[data-model="2"] {
-      --gps-speed-color: #10b981;
-      --gps-speed-bg: rgba(16, 185, 129, 0.12);
-      --gps-speed-border: rgba(16, 185, 129, 0.45);
-    }
-    #hudGpsSpeedValue {
-      color: var(--gps-speed-color);
-      text-shadow: 0 0 12px var(--gps-speed-border);
-    }
-
     .phone-frame {
       width: 100%;
       max-width: 920px;
@@ -251,15 +234,9 @@
             ⚠ Límite de inclinación
           </div>
 
-          <!-- Velocidad GPS (esquina superior derecha del panel del inclinómetro) -->
-          <div id="hudGpsSpeedBadge" data-model="1" class="hidden absolute top-2 right-2.5 z-10 pointer-events-none select-none flex-col items-end px-2 py-1 rounded-lg border backdrop-blur-sm leading-none transition-colors duration-300" aria-label="Velocidad GPS">
-            <span id="hudGpsSpeedValue" class="mono text-2xl sm:text-3xl font-extrabold tracking-tight tabular-nums">0</span>
-            <span class="mono text-[9px] sm:text-[10px] font-bold tracking-widest text-slate-300 mt-0.5">km/h</span>
-          </div>
-
           <!-- Main Pro Lean Gauge -->
           <div class="flex-1 flex flex-col items-center justify-center min-h-0 relative">
-            <svg id="hudSvg" viewBox="0 0 380 205" class="w-full h-full max-h-[195px]">
+            <svg id="hudSvg" viewBox="0 0 380 205" class="w-full h-full max-h-[200px] mt-1">
               <defs>
                 <radialGradient id="podGlowL" cx="50%" cy="50%" r="50%">
                   <stop offset="0%" stop-color="#fef08a" stop-opacity="1" />
@@ -353,14 +330,19 @@
               <circle cx="190" cy="175" r="5" fill="#f8fafc" />
             </svg>
 
-            <!-- Big Neutral Angle Readout -->
-            <div class="flex items-baseline gap-2.5 -mt-2 pb-1">
-              <span id="hudAngleMain" class="mono text-4xl sm:text-5xl font-extrabold tracking-tight text-white">0.0°</span>
+            <!-- Top-Left Angle Readout (sin IZQ / DER) -->
+            <div class="absolute top-1.5 left-2.5 z-10 pointer-events-none leading-none">
+              <span id="hudAngleMain" class="mono text-4xl sm:text-5xl font-extrabold tracking-tight text-white leading-none">0°</span>
+            </div>
+            <!-- Top-Right GPS Speed Readout (color del backlight del modelo) -->
+            <div id="hudSpeedBlock" class="hidden absolute top-1.5 right-2.5 z-10 pointer-events-none items-baseline gap-1 leading-none">
+              <span id="hudSpeedMain" class="mono text-4xl sm:text-5xl font-extrabold tracking-tight text-sky-400 leading-none">--</span>
+              <span id="hudSpeedUnit" class="mono text-xs font-bold text-slate-400">km/h</span>
             </div>
           </div>
 
           <!-- Compact Live Telemetry Strip -->
-          <div class="h-12 bg-slate-950/70 border border-slate-800/80 rounded-xl px-2 py-0.5 flex flex-col shrink-0">
+          <div class="h-[76px] sm:h-20 bg-slate-950/70 border border-slate-800/80 rounded-xl px-2 py-1 flex flex-col shrink-0">
             <div class="flex items-center justify-between text-[9px] text-slate-400 px-1">
               <span class="uppercase tracking-wider font-semibold">Telemetría (8 s)</span>
               <span id="hudErrorTiny" class="mono">Err: 0.0°</span>
@@ -1045,8 +1027,8 @@
       el('hudPointerLine').setAttribute('stroke', pointerColor);
       el('hudPointerTip').setAttribute('fill', pointerColor);
       el('hudAngleMain').className = isOverLimit
-        ? 'mono text-4xl sm:text-5xl font-extrabold tracking-tight text-rose-400'
-        : 'mono text-4xl sm:text-5xl font-extrabold tracking-tight text-white';
+        ? 'mono text-4xl sm:text-5xl font-extrabold tracking-tight text-rose-400 leading-none'
+        : 'mono text-4xl sm:text-5xl font-extrabold tracking-tight text-white leading-none';
 
       const clamped = Math.max(-75, Math.min(75, ang));
       const absClamped = Math.abs(clamped);
@@ -1180,7 +1162,17 @@
       });
     }
 
+    function getBacklightSpeedColorClass() {
+      if (lastAlertState) return 'text-rose-400';
+      if (manualBothLights) return 'text-amber-300';
+      return (cfg.model === 1) ? 'text-sky-400' : 'text-emerald-400';
+    }
+
     function applyBacklightTheme() {
+      const spdMain = el('hudSpeedMain');
+      if (spdMain) {
+        spdMain.className = `mono text-4xl sm:text-5xl font-extrabold tracking-tight leading-none ${getBacklightSpeedColorClass()}`;
+      }
       if (lastAlertState) {
         el('hudScreenFrame').className = 'flex-1 rounded-[1.35rem] backlight-alert flex flex-col overflow-hidden relative transition-all duration-150';
         el('hudHeaderBar').className = 'h-12 px-3.5 bg-slate-900/90 border-b border-rose-500/65 flex items-center justify-between gap-2 shrink-0 transition-colors duration-150';
@@ -1201,7 +1193,6 @@
     }
 
     function syncHudBadges() {
-      el('hudGpsSpeedBadge').dataset.model = cfg.model === 1 ? '1' : '2';
       if (cfg.model === 1) {
         el('btnHudMod1').className = 'mono text-[10px] font-bold px-2 py-0.5 rounded-md transition bg-sky-500/20 text-sky-300 border border-sky-500/40';
         el('btnHudMod2').className = 'mono text-[10px] font-bold px-2 py-0.5 rounded-md transition text-slate-400 hover:text-slate-200 border border-transparent';
@@ -1405,34 +1396,29 @@
       el('diagTempGrid').innerHTML = gridHtml;
     }
 
-    function setHudGpsSpeed(active, kmh = 0) {
-      const badge = el('hudGpsSpeedBadge');
-      const value = el('hudGpsSpeedValue');
-      if (!badge || !value) return;
-      badge.classList.toggle('hidden', !active);
-      badge.classList.toggle('flex', active);
-      if (active) value.textContent = String(Math.round(kmh));
-    }
-
     function updateGpsUI() {
       const pill = el('btnGpsPill');
       const dot = el('gpsDot');
       const lbl = el('gpsLabel');
       if (!pill || !dot || !lbl) return;
 
+      const spdBlock = el('hudSpeedBlock');
+      const spdMain = el('hudSpeedMain');
+
       if (gpsWatchId === null) {
-        setHudGpsSpeed(false);
         pill.className = 'flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-slate-800/80 border border-slate-700 hover:bg-slate-700 transition shrink-0';
         dot.className = 'w-2 h-2 rounded-full bg-slate-500 shrink-0';
         lbl.className = 'mono text-[10px] font-bold tracking-wide text-slate-400';
         lbl.textContent = 'GPS: OFF';
+        if (spdBlock) { spdBlock.classList.add('hidden'); spdBlock.classList.remove('flex'); }
         return;
       }
+
+      if (spdBlock) { spdBlock.classList.remove('hidden'); spdBlock.classList.add('flex'); }
 
       const confirmed = isEspMode && bleTelChar && espGpsActive;
       const kmh = confirmed ? espGpsKmh : phoneGpsKmh;
       if (kmh !== null && Number.isFinite(kmh)) {
-        setHudGpsSpeed(true, kmh);
         pill.className = confirmed
           ? 'flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 hover:bg-emerald-500/25 transition shrink-0'
           : 'flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/40 hover:bg-sky-500/25 transition shrink-0';
@@ -1443,12 +1429,19 @@
           ? 'mono text-[10px] font-bold tracking-wide text-emerald-300'
           : 'mono text-[10px] font-bold tracking-wide text-sky-300';
         lbl.textContent = `GPS: ${Math.round(kmh)} km/h`;
+        if (spdMain) {
+          spdMain.textContent = String(Math.round(kmh));
+          spdMain.className = `mono text-4xl sm:text-5xl font-extrabold tracking-tight leading-none ${getBacklightSpeedColorClass()}`;
+        }
       } else {
-        setHudGpsSpeed(false);
         pill.className = 'flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/40 hover:bg-amber-500/25 transition shrink-0';
         dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0';
         lbl.className = 'mono text-[10px] font-bold tracking-wide text-amber-300';
         lbl.textContent = 'GPS: BUSCANDO';
+        if (spdMain) {
+          spdMain.textContent = '--';
+          spdMain.className = `mono text-4xl sm:text-5xl font-extrabold tracking-tight leading-none ${getBacklightSpeedColorClass()}`;
+        }
       }
     }
 
@@ -1563,37 +1556,45 @@
       showToast(`Calibrado a 0° (Offset: ${fmtNeutral(cfg.calOffset, true)})`);
     }
 
-    // --- Phone Inclinometer (DeviceOrientation + DeviceMotion fallback) ---
+    // --- Phone Inclinometer (Volante: horizontal, pantalla mirando al usuario, cámara hacia adelante) ---
     function handleOrientation(e) {
+      // Reservado solo como respaldo si DeviceMotion no entrega aceleración con gravedad
+      if (phoneSensorActive) return;
       if (e.beta === null && e.gamma === null) return;
-      phoneSensorActive = true;
       const angle = (screen.orientation && typeof screen.orientation.angle === 'number')
         ? screen.orientation.angle
         : (window.orientation || 0);
-
       let tilt = 0;
       if (angle === 90) tilt = e.beta || 0;
       else if (angle === -90 || angle === 270) tilt = -(e.beta || 0);
       else tilt = e.gamma || 0;
-
       phoneTiltDeg = Math.max(-55, Math.min(55, tilt));
       el('phoneTiltReadout').textContent = fmtNeutral(phoneTiltDeg, true);
     }
 
     function handleMotion(e) {
-      if (phoneSensorActive) return; // prefer orientation if available
       const ag = e.accelerationIncludingGravity;
       if (!ag || ag.x === null || ag.y === null || ag.z === null) return;
       phoneSensorActive = true;
       const angle = (screen.orientation && typeof screen.orientation.angle === 'number')
         ? screen.orientation.angle
         : (window.orientation || 0);
-      let tilt = 0;
-      if (angle === 90) tilt = Math.atan2(ag.y, ag.z) * 180 / Math.PI;
-      else if (angle === -90 || angle === 270) tilt = -Math.atan2(ag.y, ag.z) * 180 / Math.PI;
-      else tilt = Math.atan2(ag.x, ag.z) * 180 / Math.PI;
 
-      phoneTiltDeg = Math.max(-55, Math.min(55, tilt));
+      // Cálculo tipo volante en el plano de la pantalla (inmune a gimbal lock e inclinación de lectura)
+      let rawTilt = 0;
+      if (angle === 90) {
+        // Parte superior del móvil a la izquierda: +X arriba, +Y izquierda
+        rawTilt = Math.atan2(ag.y, ag.x) * 180 / Math.PI;
+      } else if (angle === -90 || angle === 270) {
+        // Parte superior del móvil a la derecha: -X arriba, +Y derecha
+        rawTilt = Math.atan2(-ag.y, -ag.x) * 180 / Math.PI;
+      } else {
+        // Respaldo vertical: +Y arriba, +X derecha
+        rawTilt = Math.atan2(-ag.x, ag.y) * 180 / Math.PI;
+      }
+
+      const clamped = Math.max(-55, Math.min(55, rawTilt));
+      phoneTiltDeg += 0.35 * (clamped - phoneTiltDeg);
       el('phoneTiltReadout').textContent = fmtNeutral(phoneTiltDeg, true);
     }
 
