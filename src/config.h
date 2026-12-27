@@ -62,7 +62,9 @@ struct SystemConfig {
   float m2Yaw = 2.0f;           // °/s
 
   // Calibración y Orientación
-  float calOffset = 0.0f;       // Offset de montaje (°)
+  float calOffset = 0.0f;       // Offset residual de montaje (°)
+  float mountRollDeg = 0.0f;    // Alineación 3D física en roll (°)
+  float mountPitchDeg = 0.0f;   // Alineación 3D física en pitch (°)
   float gyroBiasX = 0.0f;       // Bias calibrado eje X (°/s)
   float gyroBiasY = 0.0f;
   float gyroBiasZ = 0.0f;

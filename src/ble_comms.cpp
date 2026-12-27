@@ -38,6 +38,8 @@ static void updateCfgCharacteristic() {
   doc["lightThresh"] = roundf(snapCfg.lightThresh * 10.0f) / 10.0f;
   doc["lightHyst"]   = roundf(snapCfg.lightHyst * 10.0f) / 10.0f;
   doc["calOffset"]   = roundf(snapCfg.calOffset * 100.0f) / 100.0f;
+  doc["mountRoll"]   = roundf(snapCfg.mountRollDeg * 100.0f) / 100.0f;
+  doc["mountPitch"]  = roundf(snapCfg.mountPitchDeg * 100.0f) / 100.0f;
 
   JsonArray tArr = doc["tTable"].to<JsonArray>();
   for (int i = 0; i < TEMP_BIN_COUNT; i++) {
@@ -93,7 +95,9 @@ void BleComms::loadConfigFromNVS(SystemConfig& cfg) {
   cfg.rStraight   = clampFinite(prefs.getFloat("rStr", cfg.rStraight), 0.005f, 2.0f, 0.08f);
   cfg.rTurn       = clampFinite(prefs.getFloat("rTrn", cfg.rTurn), 0.005f, 2.0f, 0.10f);
   cfg.m2Yaw       = clampFinite(prefs.getFloat("m2Yaw", cfg.m2Yaw), 0.5f, 30.0f, 2.0f);
-  cfg.calOffset   = clampFinite(prefs.getFloat("calOff", cfg.calOffset), -45.0f, 45.0f, 0.0f);
+  cfg.calOffset     = clampFinite(prefs.getFloat("calOff", cfg.calOffset), -45.0f, 45.0f, 0.0f);
+  cfg.mountRollDeg  = clampFinite(prefs.getFloat("mRoll", cfg.mountRollDeg), -45.0f, 45.0f, 0.0f);
+  cfg.mountPitchDeg = clampFinite(prefs.getFloat("mPitch", cfg.mountPitchDeg), -45.0f, 45.0f, 0.0f);
   cfg.gyroBiasX   = clampFinite(prefs.getFloat("biasX", cfg.gyroBiasX), -25.0f, 25.0f, 0.0f);
   cfg.gyroBiasY   = clampFinite(prefs.getFloat("biasY", cfg.gyroBiasY), -25.0f, 25.0f, 0.0f);
   cfg.gyroBiasZ   = clampFinite(prefs.getFloat("biasZ", cfg.gyroBiasZ), -25.0f, 25.0f, 0.0f);
@@ -137,6 +141,8 @@ void BleComms::saveConfigToNVS(const SystemConfig& cfg) {
   prefs.putFloat("rTrn", cfg.rTurn);
   prefs.putFloat("m2Yaw", cfg.m2Yaw);
   prefs.putFloat("calOff", cfg.calOffset);
+  prefs.putFloat("mRoll", cfg.mountRollDeg);
+  prefs.putFloat("mPitch", cfg.mountPitchDeg);
   prefs.putFloat("biasX", cfg.gyroBiasX);
   prefs.putFloat("biasY", cfg.gyroBiasY);
   prefs.putFloat("biasZ", cfg.gyroBiasZ);

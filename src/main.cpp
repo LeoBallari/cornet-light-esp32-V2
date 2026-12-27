@@ -112,7 +112,7 @@ void TaskSensorAndLights(void* pvParameters) {
   unsigned long prevMicros = micros();
 
   bool tareActive = false;
-  double tareSum = 0.0;
+  double tareSumAx = 0.0, tareSumAy = 0.0, tareSumAz = 0.0;
   int tareCount = 0;
   unsigned long tareStartMs = 0;
 
@@ -224,6 +224,30 @@ void TaskSensorAndLights(void* pvParameters) {
       frozenCount = 0;
     }
 
+    // Guardar lectura cruda sin rotar para poder calcular la alineación 3D en Tarar 0°
+    ImuRawData rawUnaligned = raw;
+
+    // Aplicar rotación 3D de montaje: R_y(mountPitch) * R_x(-mountRoll)
+    // Corrige inclinación física (pitch y roll) del sensor debajo del asiento antes de Modelo 1 y Modelo 2
+    if (sensorHealthy && (fabsf(localCfg.mountRollDeg) > 0.01f || fabsf(localCfg.mountPitchDeg) > 0.01f)) {
+      const float deg2rad = 0.0174532925f;
+      float rRad = localCfg.mountRollDeg * deg2rad;
+      float pRad = localCfg.mountPitchDeg * deg2rad;
+      float cr = cosf(rRad), sr = sinf(rRad);
+      float cp = cosf(pRad), sp = sinf(pRad);
+
+      auto rotVec = [&](float x, float y, float z, float& ox, float& oy, float& oz) {
+        float y1 = cr * y - sr * z;
+        float z1 = sr * y + cr * z;
+        ox =  cp * x + sp * z1;
+        oy =  y1;
+        oz = -sp * x + cp * z1;
+      };
+
+      rotVec(rawUnaligned.ax, rawUnaligned.ay, rawUnaligned.az, raw.ax, raw.ay, raw.az);
+      rotVec(rawUnaligned.gx, rawUnaligned.gy, rawUnaligned.gz, raw.gx, raw.gy, raw.gz);
+    }
+
     if (sensorHealthy) {
       if (!estimatorInitialized) {
         estimator.initFromAccel(raw.ay, raw.az);
@@ -242,10 +266,12 @@ void TaskSensorAndLights(void* pvParameters) {
           Serial.println("[CAL] Tare rechazado: la moto está en movimiento.");
         } else {
           tareActive = true;
-          tareSum = 0.0;
+          tareSumAx = 0.0;
+          tareSumAy = 0.0;
+          tareSumAz = 0.0;
           tareCount = 0;
           tareStartMs = millis();
-          Serial.println("[CAL] Promediando 0° durante 3 segundos...");
+          Serial.println("[CAL] Promediando alineación 3D (pitch + roll) durante 3 segundos...");
         }
       }
 
@@ -255,20 +281,44 @@ void TaskSensorAndLights(void* pvParameters) {
           gCalNotifyCode = -1;
           Serial.println("[CAL] Tare cancelado: la moto se movió.");
         } else {
-          tareSum += rawAngle;
+          tareSumAx += rawUnaligned.ax;
+          tareSumAy += rawUnaligned.ay;
+          tareSumAz += rawUnaligned.az;
           tareCount++;
           if ((millis() - tareStartMs) >= 3000 && tareCount > 0) {
-            float avgOffset = (float)(tareSum / tareCount);
-            if (xSemaphoreTake(gMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
-              gConfig.calOffset = avgOffset;
-              localCfg = gConfig;
-              gConfigDirty = true;
-              xSemaphoreGive(gMutex);
+            float ax0 = (float)(tareSumAx / tareCount);
+            float ay0 = (float)(tareSumAy / tareCount);
+            float az0 = (float)(tareSumAz / tareCount);
+            float normG = sqrtf(ax0 * ax0 + ay0 * ay0 + az0 * az0);
+            if (normG > 0.5f && normG < 1.5f) {
+              const float rad2deg = 57.2957795f;
+              float rollDeg  = atan2f(ay0, az0) * rad2deg;
+              float pitchDeg = atan2f(-ax0, sqrtf(ay0 * ay0 + az0 * az0)) * rad2deg;
+              if (rollDeg > 45.0f) rollDeg = 45.0f;
+              else if (rollDeg < -45.0f) rollDeg = -45.0f;
+              if (pitchDeg > 45.0f) pitchDeg = 45.0f;
+              else if (pitchDeg < -45.0f) pitchDeg = -45.0f;
+
+              if (xSemaphoreTake(gMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
+                gConfig.mountRollDeg  = rollDeg;
+                gConfig.mountPitchDeg = pitchDeg;
+                gConfig.calOffset     = 0.0f;
+                localCfg = gConfig;
+                gConfigDirty = true;
+                xSemaphoreGive(gMutex);
+              }
+              estimator.reset();
+              estimator.initFromAccel(0.0f, 1.0f);
+              estAngle = 0.0f;
+              tareActive = false;
+              gCalNotifyCode = 1;
+              Serial.printf("[CAL] Alineación 3D OK (%d muestras): Roll=%.2f°, Pitch=%.2f° (a0=%.2f, %.2f, %.2f g)\n",
+                            tareCount, rollDeg, pitchDeg, ax0, ay0, az0);
+            } else {
+              tareActive = false;
+              gCalNotifyCode = -1;
+              Serial.printf("[CAL] Tare rechazado: ||g|| fuera de rango (%.2f g)\n", normG);
             }
-            estAngle = 0.0f;
-            tareActive = false;
-            gCalNotifyCode = 1;
-            Serial.printf("[CAL] Tarado a 0° promediado (%d muestras, Offset=%.2f°)\n", tareCount, localCfg.calOffset);
           }
         }
       }
