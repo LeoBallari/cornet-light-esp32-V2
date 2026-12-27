@@ -27,7 +27,7 @@ private:
   float gzLpf1 = 0.0f, gzF = 0.0f; // LPF ~2.0 Hz
 
   int rejectedKinCount = 0;
-  void ekfUpdate(float zMeas, float R, bool gateInnov);
+  void ekfUpdate(float zMeas, float R, bool gateInnov, bool updateBias);
 };
 
 #endif

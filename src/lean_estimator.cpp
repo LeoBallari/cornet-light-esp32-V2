@@ -2,6 +2,7 @@
 #include <math.h>
 
 static constexpr float RAD2DEG = 57.2957795f;
+static constexpr float XBIAS_MAX_DPS = 2.5f;
 
 void LeanEstimator::reset() {
   phi1 = 0.0f;
@@ -22,7 +23,7 @@ void LeanEstimator::initFromAccel(float ay, float az) {
   xPhi = phi0;
 }
 
-void LeanEstimator::ekfUpdate(float zMeas, float R, bool gateInnov) {
+void LeanEstimator::ekfUpdate(float zMeas, float R, bool gateInnov, bool updateBias) {
   if (!isfinite(zMeas) || !isfinite(R) || R <= 1e-5f) return;
 
   float S = P00 + R;
@@ -42,22 +43,32 @@ void LeanEstimator::ekfUpdate(float zMeas, float R, bool gateInnov) {
   if (gateInnov) rejectedKinCount = 0;
 
   float K0 = P00 / S;
-  float K1 = P10 / S;
+  float K1 = updateBias ? (P10 / S) : 0.0f;
 
-  xPhi  += K0 * yInnov;
-  xBias += K1 * yInnov;
+  xPhi += K0 * yInnov;
+  if (updateBias) {
+    xBias += K1 * yInnov;
+    if (xBias > XBIAS_MAX_DPS) xBias = XBIAS_MAX_DPS;
+    else if (xBias < -XBIAS_MAX_DPS) xBias = -XBIAS_MAX_DPS;
+  }
 
   float P00_t = P00;
   float P01_t = P01;
   P00 -= K0 * P00_t;
-  P01 -= K0 * P01_t;
-  P10 -= K1 * P00_t;
-  P11 -= K1 * P01_t;
+  if (updateBias) {
+    P01 -= K0 * P01_t;
+    P10 -= K1 * P00_t;
+    P11 -= K1 * P01_t;
+    float pSym = 0.5f * (P01 + P10);
+    P01 = pSym;
+    P10 = pSym;
+  } else {
+    // Forma simétrica cuando la medición solo corrige ángulo (no bias)
+    P01 = (1.0f - K0) * P01_t;
+    P10 = P01;
+  }
 
-  // Saneamiento numérico: simetrizar P y acotar varianzas
-  float pSym = 0.5f * (P01 + P10);
-  P01 = pSym;
-  P10 = pSym;
+  // Saneamiento numérico: acotar varianzas
   if (!isfinite(P00) || P00 < 1e-4f) P00 = 1e-4f;
   else if (P00 > 25.0f) P00 = 25.0f;
   if (!isfinite(P11) || P11 < 1e-6f) P11 = 1e-6f;
@@ -110,34 +121,43 @@ float LeanEstimator::update(const ImuRawData& imu, const SystemConfig& cfg, floa
   P10 -= dt * P11;
   P11 += qBias * dt;
 
-  // 1) Actualización continua del acelerómetro (se omite en transitorio rápido de inclinación)
+  // 1) Actualización continua del acelerómetro:
+  //    - Rampa progresiva en guiñada baja (0-3 °/s) para frenar rebote al enderezar
+  //    - Solo actualiza xBias en recta estable para no contaminar el bias en curva
   if (!isTransientRoll) {
     float yw = fabsf(gzFast);
     float Racc = cfg.rStraight
-               + powf(4.0f * yw, 2.0f) * (1.0f + 100.0f * powf(yw, 4.0f))
+               + powf(2.0f * yw, 2.0f) + 25.0f * powf(yw, 4.0f)
                + powf(30.0f * (aYZ - 1.0f), 2.0f)
                + powf(25.0f * longAccExcess, 2.0f);
-    ekfUpdate(phiAccDeg, Racc, false);
+    bool canUpdateBias = (yw < 2.0f)
+                      && (fabsf(aYZ - 1.0f) < 0.12f)
+                      && (fabsf(imu.ax) < 0.15f);
+    ekfUpdate(phiAccDeg, Racc, false, canUpdateBias);
   }
 
-  // 2) Actualización cinemática en curva con gyF/gzF filtrados y escala cfg.rTurn conectada
+  // 2) Actualización cinemática en curva:
+  //    - Piso elevado (w >= 4.0 °/s, |gzF| >= 2.0 °/s) para evitar saltos/inversión al salir de esquina
+  //    - No modifica xBias (solo corrige ángulo)
   float w = hypotf(gyF, gzF);
   bool turning2 = (w >= cfg.m2Yaw);
-  if (w >= 0.8f && fabsf(gzF) >= 0.3f) {
+  if (w >= 4.0f && fabsf(gzF) >= 2.0f) {
     float signGz = (gzF >= 0.0f) ? 1.0f : -1.0f;
     float phiKin = atan2f(gyF * signGz, fabsf(gzF)) * RAD2DEG;
     float rTurnScale = fmaxf(0.01f, cfg.rTurn) / 0.08f;
     float Rk = (powf(RAD2DEG * 1.0f / fmaxf(w, 0.5f), 2.0f) + powf(0.32f * imu.gx, 2.0f)) * rTurnScale;
-    ekfUpdate(phiKin, Rk, true);
+    ekfUpdate(phiKin, Rk, true, false);
   }
 
-  // 3) Actualización complementaria opcional por velocidad GPS (curvas sostenidas >= 15 km/h)
-  if (speedValid && speedKmh >= 15.0f && fabsf(gzF) >= 1.5f && fabsf(imu.ax) < 0.25f) {
+  // 3) Actualización complementaria opcional por velocidad GPS (curvas sostenidas >= 20 km/h):
+  //    - Más selectiva para evitar efecto del retardo GPS en esquinas urbanas
+  //    - No modifica xBias (solo corrige ángulo)
+  if (speedValid && speedKmh >= 20.0f && fabsf(gzF) >= 3.0f && fabsf(imu.ax) < 0.25f) {
     float vMs = speedKmh / 3.6f;
     float wzRad = gzF / RAD2DEG;
     float phiSpeed = atan2f(vMs * wzRad, 9.80665f) * RAD2DEG;
-    float Rv = 16.0f * (1.0f + 4.0f * fabsf(imu.ax));
-    ekfUpdate(phiSpeed, Rv, true);
+    float Rv = 20.0f * (1.0f + 4.0f * fabsf(imu.ax));
+    ekfUpdate(phiSpeed, Rv, true, false);
   }
 
   outIsTurning = (cfg.model == 1) ? turning1 : turning2;
